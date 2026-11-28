@@ -1,0 +1,23 @@
+{
+  "reference_data_path": "data/raw",
+  "reports_dir": "reports/monitoring",
+  "window_size": 1000,
+  "drift_thresholds": {
+    "psi_warning": 0.1,
+    "psi_critical": 0.25,
+    "ks_p_value_threshold": 0.05,
+    "dataset_drift_share_threshold": 0.2,
+    "missing_rate_increase_threshold": 0.15,
+    "alert_rate_multiplier_threshold": 2.5,
+    "pr_auc_drop_threshold": 0.05
+  },
+  "features_to_monitor": [
+    "TransactionAmt",
+    "ProductCD",
+    "card1",
+    "card4",
+    "card6"
+  ],
+  "fraud_score_threshold": 0.5,
+  "top_k_fraction": 0.01
+}

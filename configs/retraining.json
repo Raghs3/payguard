@@ -1,0 +1,26 @@
+{
+  "raw_dir": "data/raw",
+  "model_path": "models/payguard-lightgbm.joblib",
+  "backup_dir": "models/backups",
+  "reports_dir": "reports/retraining",
+  "holdout_fraction": 0.2,
+  "precision_at_k_fraction": 0.01,
+  "random_state": 42,
+  "mlflow_experiment": "payguard-retraining",
+  "registered_model_name": "payguard-lightgbm",
+  "gating": {
+    "min_pr_auc_improvement": 0.005,
+    "min_acceptable_pr_auc": 0.50,
+    "max_p99_latency_ms": 10.0
+  },
+  "lightgbm_params": {
+    "n_estimators": 200,
+    "learning_rate": 0.05,
+    "max_depth": 8,
+    "num_leaves": 63,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "random_state": 42,
+    "verbose": -1
+  }
+}

@@ -65,3 +65,7 @@ tuning_log.txt
 # Team-visible docs and result tables (re-include after the broad *.md / *.csv rules)
 !docs/*.md
 !reports/*.csv
+
+# PayGuard generated monitoring and retraining reports
+reports/monitoring/
+reports/retraining/
