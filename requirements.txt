@@ -1,37 +1,11 @@
-# Core
-pandas
-numpy
-scikit-learn
-imbalanced-learn      # SMOTE
+# Everything needed to train, serve, stream and test PayGuard on a development
+# machine. The Docker images install only their own file from infra/.
+-r infra/requirements-serving.txt
+-r infra/requirements-ingestion.txt
 
-# Models
+# Training and experiment tracking
 xgboost
-lightgbm
-# torch-geometric      # uncomment if/when GNN work starts
-
-# Experiment tracking
 mlflow
 
-# Feature store
-feast
-
-# Streaming
-confluent-kafka
-
-# Orchestration
-apache-airflow
-
-# Serving / export
-fastapi
-uvicorn[standard]
-onnx
-onnxruntime
-# tritonclient
-
-# Monitoring
-evidently
-
-# Dev
+# Tests
 pytest
-python-dotenv
-jupyter

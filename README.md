@@ -21,8 +21,7 @@ cd payguard
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r infra/requirements-serving.txt -r infra/requirements-ingestion.txt
-.\.venv\Scripts\python.exe -m pip install xgboost mlflow pytest
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 **4. Create the model** (once, takes a few minutes). It is not stored in Git.
@@ -209,8 +208,7 @@ Use a Python installation compatible with the pinned serving stack (Python 3.13 
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -r infra/requirements-serving.txt -r infra/requirements-ingestion.txt
-python -m pip install xgboost mlflow pytest
+python -m pip install -r requirements.txt
 ```
 
 With a model package present, start the API using the Uvicorn command above. Run the complete synthetic test suite with:
@@ -260,7 +258,7 @@ The `.joblib` artifact is ignored by Git (`*.joblib` in `.gitignore`) and exclud
 
 ## GitHub Actions CI
 
-The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `dev` and `main` and on pull requests targeting those branches. It uses Python 3.12, installs the serving, streaming and model-test dependencies, runs `python -m pytest tests -q`, and builds the `payguard-api:ci` and `payguard-ingestion:ci` images. Synthetic tests and `.dockerignore` mean CI does not require private datasets or `models/payguard-lightgbm.joblib`. CI builds the image but does not deploy it.
+The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `dev` and `main` and on pull requests targeting those branches. It uses Python 3.12, installs `requirements.txt`, runs `python -m pytest tests -q`, and builds the `payguard-api:ci` and `payguard-ingestion:ci` images. Synthetic tests and `.dockerignore` mean CI does not require private datasets or `models/payguard-lightgbm.joblib`. CI builds the image but does not deploy it.
 
 ## Limitations and prerequisites
 
@@ -271,7 +269,6 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 - The current tuning results lack the holdout metadata field, so final training warns that its evaluation may be optimistic.
 - The API has no authentication, online feature store, drift monitoring, or automated retraining integration yet. Kafka is a single local broker without encryption or authentication.
 - No cloud or Kubernetes deployment is configured.
-- This workstation’s current Python 3.13 installation has a `ctypes` native-library loading issue; Docker inference was verified successfully. A clean Python installation is needed for reliable local native LightGBM imports on that workstation.
 
 ## Branching and workflow
 
@@ -286,6 +283,7 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 |---|---|
 | [`docs/PRD.md`](docs/PRD.md) | Problem definition, scope, and success metrics |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design and data flow |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Design decisions and their reasons |
 | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Model comparisons and evaluation notes |
 | [`docs/FEATURE_STORE_DESIGN.md`](docs/FEATURE_STORE_DESIGN.md) | Proposed feature-store design |
 | [`docs/KAFKA.md`](docs/KAFKA.md) | Streaming: run guide, demo script, design and results |
