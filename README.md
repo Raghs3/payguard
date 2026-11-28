@@ -2,6 +2,75 @@
 
 PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payment transactions. The implemented path trains and packages a LightGBM model, serves predictions through FastAPI, streams transactions through Kafka for scoring (see [`docs/KAFKA.md`](docs/KAFKA.md)), and runs locally in Docker. The repository also contains design plans for feature-store, monitoring, and orchestration work; those components are not built yet.
 
+## Quick start: from a fresh clone to live fraud alerts
+
+Commands are for Windows PowerShell, run from the repository root.
+
+**Install first:** Git, Python 3.12 or 3.13, and Docker Desktop.
+
+**1. Get the code**
+
+```powershell
+git clone https://github.com/Raghs3/payguard.git
+cd payguard
+```
+
+**2. Get the data.** Download `train_transaction.csv` and `train_identity.csv` from the [IEEE-CIS Fraud Detection](https://www.kaggle.com/c/ieee-fraud-detection/data) page (Kaggle account needed; accept the competition rules) and put both in `data/raw/`.
+
+**3. Set up Python** (once). Use `py -3.13` if that is the version you have.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r infra/requirements-serving.txt -r infra/requirements-ingestion.txt
+.\.venv\Scripts\python.exe -m pip install xgboost mlflow pytest
+```
+
+**4. Create the model** (once, takes a few minutes). It is not stored in Git.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.models.train_final
+```
+
+This writes `models/payguard-lightgbm.joblib`. A warning about the holdout is expected (see [Limitations](#limitations-and-prerequisites)). If the file already exists, skip this step.
+
+**5. Start everything.** Open Docker Desktop and wait until it is running, then:
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+The first start downloads images and takes a few minutes. `kafka` and `payguard-api` should show `healthy`, and `consumer` should be `Up`. The API documentation is at `http://127.0.0.1:8000/docs`.
+
+**6. Watch fraud scoring.** In one terminal:
+
+```powershell
+docker compose logs -f consumer
+```
+
+In a second terminal:
+
+```powershell
+docker compose run --rm producer --limit 300 --rate 15
+```
+
+After about 25 seconds, scored transactions appear in the first terminal, with `ALERT` on the flagged ones.
+
+**7. Stop**
+
+```powershell
+docker compose down       # stop, keeping Kafka messages
+docker compose down -v    # stop and erase Kafka messages for a clean start
+```
+
+**Run the tests** (no data or Docker needed):
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests -q
+```
+
+More on Kafka (topics, design, demo script, results) is in [`docs/KAFKA.md`](docs/KAFKA.md). The sections below describe the model and API in detail.
+
 ## Project layout
 
 ```text
