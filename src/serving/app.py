@@ -35,9 +35,16 @@ def _validate_transaction(transaction: dict[str, Any], preprocessor):
             if value is not None and not isinstance(value, (str, int, float, bool)):
                 raise HTTPException(status_code=422, detail=f"Feature '{name}' has an invalid category")
         elif value is not None:
-            if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+            if isinstance(value, bool) or not isinstance(value, Real) or not _is_finite(value):
                 raise HTTPException(status_code=422, detail=f"Feature '{name}' must be a finite number or null")
     return transaction
+
+
+def _is_finite(value):
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer too large to convert to float
+        return False
 
 
 def create_app(model_path=None, model_loader=load_model_package):

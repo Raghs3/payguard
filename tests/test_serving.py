@@ -53,6 +53,19 @@ def test_predict_rejects_missing_or_invalid_features():
     assert invalid.value.status_code == 422
 
 
+@pytest.mark.parametrize(
+    "amount",
+    [10**400, -(10**400), float("inf"), float("nan")],
+    ids=["huge-int", "huge-negative-int", "inf", "nan"],
+)
+def test_predict_rejects_numbers_that_are_not_finite_floats(amount):
+    # An integer too large for a float must be a 422, not a 500: the consumer
+    # dead-letters a 422 but keeps retrying a 500.
+    with pytest.raises(HTTPException) as rejected:
+        route(make_client(), "/predict")({"amount": amount, "ProductCD": "W"})
+    assert rejected.value.status_code == 422
+
+
 def test_predict_returns_null_probability_when_model_does_not_support_probabilities():
     app = make_client()
     route(app, "/health")()
