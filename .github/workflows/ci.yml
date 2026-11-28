@@ -17,14 +17,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: infra/requirements-serving.txt
+          cache-dependency-path: infra/requirements-*.txt
 
-      # Install the pinned inference stack plus packages imported by the
-      # synthetic model tests. The complete requirements.txt includes heavy
+      # Install the pinned inference and streaming stacks plus packages imported
+      # by the synthetic model tests. The complete requirements.txt includes heavy
       # orchestration / feature-store dependencies that CI does not need.
       - name: Install test dependencies
         run: |
-          python -m pip install -r infra/requirements-serving.txt
+          python -m pip install -r infra/requirements-serving.txt -r infra/requirements-ingestion.txt
           python -m pip install xgboost mlflow pytest
 
       - name: Run tests
@@ -34,3 +34,6 @@ jobs:
       # the ignored artifact and private datasets out of this build context.
       - name: Build serving image
         run: docker build --file infra/Dockerfile --tag payguard-api:ci .
+
+      - name: Build streaming image
+        run: docker build --file infra/Dockerfile.ingestion --tag payguard-ingestion:ci .

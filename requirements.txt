@@ -16,7 +16,7 @@ mlflow
 feast
 
 # Streaming
-kafka-python
+confluent-kafka
 
 # Orchestration
 apache-airflow

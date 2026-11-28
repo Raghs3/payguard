@@ -1,6 +1,6 @@
 # PayGuard — Real-Time Digital Payment Fraud Detection
 
-PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payment transactions. The implemented Build & Deploy path trains and packages a LightGBM model, serves predictions through FastAPI, and runs locally in Docker. The repository also contains architecture and design plans for streaming, feature-store, monitoring, and orchestration work; those components are not currently deployed.
+PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payment transactions. The implemented path trains and packages a LightGBM model, serves predictions through FastAPI, streams transactions through Kafka for scoring (see [`docs/KAFKA.md`](docs/KAFKA.md)), and runs locally in Docker. The repository also contains design plans for feature-store, monitoring, and orchestration work; those components are not built yet.
 
 ## Project layout
 
@@ -11,11 +11,13 @@ PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payme
 ├── docs/                       # PRD, architecture, benchmark, design notes
 ├── infra/
 │   ├── Dockerfile               # Inference image
+│   ├── Dockerfile.ingestion     # Kafka producer/consumer image
+│   ├── requirements-ingestion.txt
 │   └── requirements-serving.txt # Small, pinned serving runtime
 ├── models/                     # Local model packages; not committed
 ├── reports/                    # Tuning and benchmark results
 ├── src/
-│   ├── ingestion/               # Planned ingestion placeholder
+│   ├── ingestion/               # Kafka producer and scoring consumer
 │   ├── features/                # Planned feature engineering placeholder
 │   ├── models/                  # Training and model package code
 │   ├── serving/                 # FastAPI application
@@ -24,7 +26,7 @@ PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payme
 ├── tests/                       # Synthetic model and API tests
 ├── .github/workflows/ci.yml     # Tests and Docker build check
 ├── .dockerignore                # Excludes data and model artifacts from images
-└── docker-compose.yml           # Local API with a read-only model mount
+└── docker-compose.yml           # Kafka, API and consumer; read-only model mount
 ```
 
 See [`docs/PRD.md`](docs/PRD.md) for the problem and scope, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the system design, [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for model comparisons, and [`docs/FEATURE_STORE_DESIGN.md`](docs/FEATURE_STORE_DESIGN.md) for the feature-store proposal.
@@ -33,7 +35,7 @@ See [`docs/PRD.md`](docs/PRD.md) for the problem and scope, [`docs/ARCHITECTURE.
 
 The implemented deployment is local: a Python FastAPI service or a Docker container loads a prebuilt model package and scores one transaction per request. Docker exposes port `8000`. The container does not contain training data or the model package; Compose mounts the local model package read-only when the container starts.
 
-There is no cloud, Kubernetes, or production deployment configured. The Kafka ingestion, Feast feature store, monitoring, and Airflow pipeline directories are plans/placeholders, not running parts of the serving path.
+There is no cloud, Kubernetes, or production deployment configured. Kafka streaming runs locally (see [`docs/KAFKA.md`](docs/KAFKA.md)). The Feast feature store, monitoring, and Airflow pipeline directories are plans/placeholders.
 
 ## Model packaging and MLflow
 
@@ -138,7 +140,7 @@ Use a Python installation compatible with the pinned serving stack (Python 3.13 
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -r infra/requirements-serving.txt
+python -m pip install -r infra/requirements-serving.txt -r infra/requirements-ingestion.txt
 python -m pip install xgboost mlflow pytest
 ```
 
@@ -176,7 +178,7 @@ docker compose ps
 Invoke-RestMethod -Uri http://127.0.0.1:8000/health -Method Get
 ```
 
-The Compose service publishes `8000:8000` and mounts the host `models/` directory at `/app/models` as read-only. Follow the valid `POST /predict` example above to score a real row. View logs and stop the service with:
+Compose also starts Kafka and the scoring consumer ([`docs/KAFKA.md`](docs/KAFKA.md)). The API service publishes `8000:8000` and mounts the host `models/` directory at `/app/models` as read-only. Follow the valid `POST /predict` example above to score a real row. View logs and stop the service with:
 
 ```powershell
 docker compose logs -f payguard-api
@@ -189,7 +191,7 @@ The `.joblib` artifact is ignored by Git (`*.joblib` in `.gitignore`) and exclud
 
 ## GitHub Actions CI
 
-The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `dev` and `main` and on pull requests targeting those branches. It uses Python 3.12, installs the serving and model-test dependencies, runs `python -m pytest tests -q`, and builds `payguard-api:ci` with the Dockerfile. Synthetic tests and `.dockerignore` mean CI does not require private datasets or `models/payguard-lightgbm.joblib`. CI builds the image but does not deploy it.
+The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `dev` and `main` and on pull requests targeting those branches. It uses Python 3.12, installs the serving, streaming and model-test dependencies, runs `python -m pytest tests -q`, and builds the `payguard-api:ci` and `payguard-ingestion:ci` images. Synthetic tests and `.dockerignore` mean CI does not require private datasets or `models/payguard-lightgbm.joblib`. CI builds the image but does not deploy it.
 
 ## Limitations and prerequisites
 
@@ -198,7 +200,7 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 - `/predict` requires every one of the package’s 431 features. The feature names and order are stored in the package; callers should use the training/serving preprocessing contract.
 - Missing or unseen categorical values are encoded as missing values and use LightGBM’s learned missing-value behavior.
 - The current tuning results lack the holdout metadata field, so final training warns that its evaluation may be optimistic.
-- The API has no authentication, streaming ingestion, online feature store, drift monitoring, or automated retraining integration yet.
+- The API has no authentication, online feature store, drift monitoring, or automated retraining integration yet. Kafka is a single local broker without encryption or authentication.
 - No cloud or Kubernetes deployment is configured.
 - This workstation’s current Python 3.13 installation has a `ctypes` native-library loading issue; Docker inference was verified successfully. A clean Python installation is needed for reliable local native LightGBM imports on that workstation.
 
@@ -217,4 +219,5 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design and data flow |
 | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Model comparisons and evaluation notes |
 | [`docs/FEATURE_STORE_DESIGN.md`](docs/FEATURE_STORE_DESIGN.md) | Proposed feature-store design |
+| [`docs/KAFKA.md`](docs/KAFKA.md) | Streaming: run guide, demo script, design and results |
 | [`data/README.md`](data/README.md) | Dataset source and local download instructions |
