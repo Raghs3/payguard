@@ -16,12 +16,14 @@ mlflow
 feast
 
 # Streaming
-kafka-python
+confluent-kafka
 
 # Orchestration
 apache-airflow
 
 # Serving / export
+fastapi
+uvicorn[standard]
 onnx
 onnxruntime
 # tritonclient
