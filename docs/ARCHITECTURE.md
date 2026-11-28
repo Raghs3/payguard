@@ -2,7 +2,21 @@
 
 High-level system design. Update this as decisions solidify; log the *why* behind each choice in `docs/DECISIONS.md`.
 
-## 1. Data flow (end to end)
+## What is built today (2026-11-28)
+
+Everything below runs locally with Docker Compose. Run guide: [`KAFKA.md`](KAFKA.md).
+
+```text
+IEEE-CIS holdout CSV -> producer -> Kafka (raw) -> consumer -> FastAPI + LightGBM
+                                                      |
+                                                      +-> scores / alerts / dead-letter topics
+
+Training (offline): CSV -> train_final -> model package (.joblib) + MLflow registry
+```
+
+The feature store, drift monitoring, Airflow retraining and AWS deployment in the target design are not built.
+
+## 1. Target design: data flow (end to end)
 
 ```
                  ┌────────────┐
@@ -40,17 +54,18 @@ High-level system design. Update this as decisions solidify; log the *why* behin
 
 ## 2. Components
 
-| Layer | Choice | Why |
-|---|---|---|
-| Streaming/orchestration | Kafka, Airflow | Kafka for real-time transaction events; Airflow to orchestrate scheduled/triggered retraining. |
-| Feature store | Feast + Redis | Feast for feature definitions/versioning; Redis for low-latency online serving. |
-| Experiment tracking | MLflow | Every training run logged — params, metrics, artifacts, model registry. |
-| Model serving | Triton / Seldon, ONNX / TFLite | Framework-agnostic, low-latency inference; ONNX export decouples training framework from serving. |
-| Models | XGBoost, LightGBM, Isolation Forest, GNN (stretch), BERT embeddings (if text/metadata features used) | Gradient-boosted trees for tabular fraud signal; Isolation Forest for unsupervised anomaly detection; GNN if transaction-graph relationships are modeled; SMOTE to address class imbalance. |
-| Monitoring | Evidently, WhyLabs | Data/prediction drift detection, triggers retraining. |
-| Dataset | IEEE-CIS Fraud | Public benchmark, real fraud patterns, avoids AgroScan-style data-acquisition risk. |
+| Layer | Target choice | Why | Status |
+|---|---|---|---|
+| Streaming | Kafka | Real-time transaction events | Built: one local broker, producer and consumer |
+| Orchestration | Airflow | Scheduled or triggered retraining | Not built |
+| Feature store | Feast + Redis | Feast for feature definitions/versioning; Redis for low-latency online serving | Design draft only |
+| Experiment tracking | MLflow | Every training run logged: params, metrics, artifacts, model registry | Built (local SQLite) |
+| Model serving | Triton / Seldon, ONNX / TFLite | Framework-agnostic, low-latency inference; ONNX export decouples training framework from serving | FastAPI serving the packaged model instead; Triton/Seldon and ONNX not built |
+| Models | XGBoost, LightGBM, Isolation Forest, GNN (stretch), BERT embeddings (if text/metadata features used) | Gradient-boosted trees for tabular fraud signal; Isolation Forest for unsupervised anomaly detection; GNN if transaction-graph relationships are modeled | Final model is LightGBM; XGBoost and Isolation Forest benchmarked only; GNN and BERT not started |
+| Monitoring | Evidently, WhyLabs | Data/prediction drift detection, triggers retraining | Not built |
+| Dataset | IEEE-CIS Fraud | Public benchmark, real fraud patterns, avoids AgroScan-style data-acquisition risk | In use |
 
-**Model status (2026-09-20):** time-series CV benchmark of 7 models ranks LightGBM first (PR-AUC 0.562) ahead of XGBoost (0.498); untuned, so provisional. See `docs/BENCHMARK.md`.
+**Model status:** tuned LightGBM scores PR-AUC 0.571 on the newest 20% of data (XGBoost baseline: 0.494); slightly optimistic, see [`BENCHMARK.md`](BENCHMARK.md).
 
 ## 3. Key design questions (open)
 
@@ -67,13 +82,13 @@ High-level system design. Update this as decisions solidify; log the *why* behin
 
 | Component | Code lives in |
 |---|---|
-| Kafka producers/consumers | `src/ingestion/` |
-| Feature engineering + Feast integration | `src/features/` |
-| Model training (XGBoost/LightGBM/Isolation Forest/GNN) | `src/models/` |
-| Inference service, ONNX export, Triton/Seldon config | `src/serving/` |
-| Drift/performance monitoring | `src/monitoring/` |
-| Airflow DAGs (training, retraining) | `pipelines/` |
-| Docker/compose, deployment manifests | `infra/` |
+| Kafka producer and consumer | `src/ingestion/` |
+| Feature engineering + Feast integration (not built) | `src/features/` |
+| Model training and model package | `src/models/` |
+| Inference service (FastAPI) | `src/serving/` |
+| Drift/performance monitoring (not built) | `src/monitoring/` |
+| Airflow DAGs (not built) | `pipelines/` |
+| Dockerfiles and image requirements | `infra/` (Compose file at the repo root) |
 
 ## 6. Deployment target: AWS, developed local-first
 
@@ -84,10 +99,10 @@ Build and test locally, run in Docker, then deploy to AWS. Local and AWS equival
 | Data / artifacts | `data/`, local folders | S3 |
 | MLflow backend | `mlflow.db` (SQLite) | RDS (metadata) + S3 (artifacts) |
 | Streaming | Kafka in docker-compose | MSK or Kinesis |
-| Feature store online | Redis in docker-compose | ElastiCache |
-| Orchestration | Airflow in docker-compose | MWAA |
+| Feature store online | Redis in docker-compose (not built) | ElastiCache |
+| Orchestration | Airflow in docker-compose (not built) | MWAA |
 | Serving | container via docker-compose | ECS/EKS (or SageMaker) |
-| CI/CD | GitHub Actions (tests) | GitHub Actions deploying with IAM roles |
+| CI/CD | GitHub Actions (tests and image builds) | GitHub Actions deploying with IAM roles |
 
 Portability habits (follow from day one so the move is small, not a rewrite):
 

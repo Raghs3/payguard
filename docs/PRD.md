@@ -1,6 +1,6 @@
 # PRD — PayGuard: Real-Time Payment Fraud Detection
 
-**Status:** Draft — fill in bracketed sections as the team finalizes scope.
+**Status as of 2026-11-28:** model training, scoring API, Kafka streaming and local Docker deployment are built. Feature store, monitoring, retraining and cloud deployment are not.
 **Course:** AI3206C (MLOps elective) | **Team size:** 4
 
 ## 1. Problem statement
@@ -20,58 +20,72 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 ## 3. Users & use case
 
 - **Primary user:** a payments platform's fraud/risk team.
-- **Use case:** each transaction is scored the moment it happens; high-risk transactions are flagged/blocked or queued for review; the system explains *why* a transaction was flagged.
+- **Use case:** each transaction is scored the moment it happens and high-risk transactions are flagged for review.
+- **Built today:** each transaction gets a fraud probability and a yes/no flag; flagged ones go to a Kafka alerts topic.
+- **Not built:** blocking a payment, a review queue interface, and explaining *why* a transaction was flagged.
 
 ## 4. Scope
 
-**In scope (v1):**
-- [ ] Batch + streaming ingestion of transaction data (Kafka)
-- [ ] Feature engineering + online feature store (Feast/Redis)
-- [ ] Baseline + advanced fraud model (XGBoost/LightGBM, Isolation Forest for anomaly signal, GNN as stretch goal)
-- [ ] Low-latency inference service (Triton/Seldon, ONNX export)
-- [ ] Drift/performance monitoring (Evidently/WhyLabs)
-- [ ] Retraining pipeline (Airflow-orchestrated)
-- [ ] Cloud deployment on AWS (developed local-first, see section 5b)
+**v1 scope** (ticked items are complete):
+
+- [x] Streaming ingestion of transaction data (Kafka), replaying historical transactions
+- [ ] Feature engineering + online feature store (Feast/Redis) — design draft only ([`FEATURE_STORE_DESIGN.md`](FEATURE_STORE_DESIGN.md))
+- [x] Baseline (XGBoost) and tuned final model (LightGBM)
+- [ ] Anomaly signal from Isolation Forest — benchmarked alone, not part of the final model
+- [ ] Graph neural network (stretch goal) — not started
+- [x] Inference service (FastAPI, in Docker)
+- [ ] Triton/Seldon serving with ONNX export — not started
+- [ ] Drift/performance monitoring (Evidently/WhyLabs) — not started
+- [ ] Retraining pipeline (Airflow-orchestrated) — not started
+- [ ] Cloud deployment on AWS (see section 5b) — not started
 
 **Out of scope (v1):**
-- [ ] Production-grade auth/user management
-- [ ] Multi-region deployment
-- [ ] [Add anything the team explicitly decides to cut]
+
+- Production-grade auth/user management
+- Multi-region deployment
 
 ## 5. Data
 
-- **Dataset:** IEEE-CIS Fraud Detection (public benchmark) — see `data/README.md` for access.
-- **Class imbalance handling:** SMOTE (or equivalent) during training.
+- **Dataset:** IEEE-CIS Fraud Detection (public benchmark) — see [`data/README.md`](../data/README.md) for access.
+- **Class imbalance handling:** about 3.5% of transactions are fraud. The XGBoost baseline up-weights fraud (`scale_pos_weight`). Tuning searched how strongly to up-weight, and the best settings used no up-weighting. SMOTE is not used.
 - **Data risk:** low — public benchmark, unlike AgroScan's field-image dependency.
 
 ## 5b. Deployment target
 
-- **Goal:** actually deploy on **AWS** (cloud MLOps), not only run locally.
+- **Goal:** deploy on **AWS** (cloud MLOps), not only run locally.
 - **Approach:** develop local-first (venv, then Docker/docker-compose), then move to AWS. Moving early would slow the modeling work; moving later stays cheap if the portability habits in `docs/ARCHITECTURE.md` section 6 are followed from day one.
 - **Cost guardrail:** use free tier/credits, set a billing alert before creating anything, shut resources down when idle.
-- **Status:** decided 2026-09-20. Which AWS services (e.g. ECS vs EKS vs SageMaker) is still open.
+- **Status:** decided 2026-09-20; runs locally in Docker only. Which AWS services (e.g. ECS vs EKS vs SageMaker) is still open.
 
 ## 6. Success metrics
 
-- **Model quality:** precision-recall AUC, precision@k (top-k flagged transactions).
-- **Latency:** [target — team workflow suggests < 200ms end-to-end; PRD example was p99 < 100ms; decide] — to be set once the serving stack is benchmarked.
-- **Operational:** monitored drift with automated retraining trigger; MLflow-tracked experiment lineage for every model in production.
+| Metric | Result so far |
+|---|---|
+| Precision-recall AUC (newest 20% of data) | 0.571, against 0.494 for the baseline ([`BENCHMARK.md`](BENCHMARK.md); slightly optimistic) |
+| Precision in the top 1% of scores | 0.893 |
+| Latency (target not decided: under 100 ms or 200 ms) | API call p99 88.6 ms on one laptop; excludes time waiting in Kafka ([`KAFKA.md`](KAFKA.md)) |
+| Experiment tracking | Benchmark, tuning and final runs logged in MLflow |
+| Drift monitoring with automated retraining trigger | Not built |
 
 ## 7. Milestones
 
-| Milestone | Target date | Owner |
+| Milestone | Status | Owner |
 |---|---|---|
-| Architecture pitch (all 3 PS) presented to sponsor board | Done | Team |
+| Architecture pitch (all 3 problem statements) presented to sponsor board | Done | Team |
 | PayGuard finalized as chosen problem statement | Done | Team |
-| Data pipeline + baseline model | [date] | [name] |
-| Feature store + retraining pipeline design | [date] | [name] |
-| Midsem review presentation | [date] | Team |
-| Serving + monitoring live end-to-end | [date] | [name] |
-| Final demo/delivery | [date] | Team |
+| Data pipeline, baseline and final model | Done (2026-09-20) | Raghav |
+| Feature store design draft | Done (2026-09-20) | Raghav |
+| Midsem review | Code merged to `main` for it (2026-09-21) | Team |
+| Scoring API, Docker and CI image build | Done (2026-11-17) | Sneha |
+| Kafka streaming | Done (2026-11-28) | Raghav |
+| Monitoring and retraining | Not started | Not recorded |
+| Final evaluation | Due 2026-11-30 | Team |
 
 ## 8. Open questions
 
-- Real-time feature store design for PayGuard — flagged for deeper exploration.
-- Retraining pipeline design for PayGuard (in addition to ClaimShield's) — flagged for deeper exploration.
-- AWS service choices (serving, orchestration, Kafka vs Kinesis) — decide when the local Docker setup works.
-- [Add as they come up — move resolved ones to `docs/DECISIONS.md`]
+- Real-time feature store: which features are computed online and which offline (draft in [`FEATURE_STORE_DESIGN.md`](FEATURE_STORE_DESIGN.md)).
+- Retraining pipeline: trigger conditions, how confirmed labels flow back, and rollback.
+- AWS service choices (serving, orchestration, Kafka vs Kinesis).
+- Latency target.
+
+Resolved decisions are in [`DECISIONS.md`](DECISIONS.md).
