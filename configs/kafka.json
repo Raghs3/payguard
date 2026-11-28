@@ -1,0 +1,21 @@
+{
+  "bootstrap_servers": "127.0.0.1:9092",
+  "api_url": "http://127.0.0.1:8000",
+  "topics": {
+    "raw": "payguard.txn.raw.v1",
+    "scores": "payguard.txn.scores.v1",
+    "alerts": "payguard.txn.alerts.v1",
+    "labels": "payguard.txn.labels.v1",
+    "dlq": "payguard.txn.dlq.v1"
+  },
+  "partitions": 6,
+  "replication_factor": 1,
+  "raw_retention_days": 14,
+  "consumer_group": "payguard-scorer",
+  "key_column": "card1",
+  "raw_dir": "data/raw",
+  "holdout_fraction": 0.2,
+  "request_timeout_seconds": 10,
+  "api_max_attempts": 5,
+  "api_backoff_seconds": 1.0
+}
