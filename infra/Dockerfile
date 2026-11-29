@@ -2,7 +2,7 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PAYGUARD_MODEL_PATH=/app/models/payguard-lightgbm.joblib \
+    PAYGUARD_MODEL_PATH=/app/models/payguard-lightgbm-demo.joblib \
     PAYGUARD_FRAUD_THRESHOLD=0.5
 
 WORKDIR /app
@@ -15,13 +15,17 @@ RUN apt-get update \
 COPY infra/requirements-serving.txt /app/requirements-serving.txt
 RUN pip install --no-cache-dir -r /app/requirements-serving.txt
 
-# Copy only inference code. Model and dataset folders are intentionally supplied
-# at runtime / excluded from the build context.
+# Core package
 COPY src/__init__.py /app/src/__init__.py
-COPY src/models/__init__.py /app/src/models/__init__.py
-COPY src/models/model_package.py /app/src/models/model_package.py
-COPY src/serving/__init__.py /app/src/serving/__init__.py
-COPY src/serving/app.py /app/src/serving/app.py
+
+# Model loading
+COPY src/models/ /app/src/models/
+
+# API serving
+COPY src/serving/ /app/src/serving/
+
+# Feature store
+COPY src/features/ /app/src/features/
 
 EXPOSE 8000
 

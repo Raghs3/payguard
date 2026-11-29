@@ -69,3 +69,9 @@ tuning_log.txt
 # PayGuard generated monitoring and retraining reports
 reports/monitoring/
 reports/retraining/
+# --- PayGuard local integration testing ---
+create_test_data.py
+data/raw/*
+redis-data/
+dump.rdb
+appendonlydir/

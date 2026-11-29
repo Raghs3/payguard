@@ -7,8 +7,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      PAYGUARD_MODEL_PATH: ${PAYGUARD_MODEL_PATH:-/app/models/payguard-lightgbm.joblib}
+      PAYGUARD_MODEL_PATH: ${PAYGUARD_MODEL_PATH:-/app/models/payguard-lightgbm-demo.joblib}
       PAYGUARD_FRAUD_THRESHOLD: ${PAYGUARD_FRAUD_THRESHOLD:-0.5}
+      REDIS_HOST: payguard-redis
+      REDIS_PORT: 6379
     volumes:
       - type: bind
         source: ./models
@@ -19,9 +21,9 @@ services:
       interval: 5s
       timeout: 10s
       retries: 12
+    networks:
+      - payguard-net
 
-  # Single-broker Kafka in KRaft mode (no ZooKeeper). Local development only:
-  # no encryption or authentication, so the host port is bound to localhost.
   kafka:
     image: apache/kafka:4.1.1
     ports:
@@ -30,8 +32,6 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
-      # INTERNAL is for other containers, EXTERNAL for tools run on this machine.
-      # 127.0.0.1, not localhost: Windows resolves localhost to IPv6 first.
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://127.0.0.1:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
@@ -43,8 +43,6 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_DIRS: /var/lib/kafka/data
-    # Topics and consumer offsets survive container restarts and re-creation.
-    # `docker compose down -v` wipes them for a clean start.
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
@@ -52,8 +50,9 @@ services:
       interval: 10s
       timeout: 10s
       retries: 12
+    networks:
+      - payguard-net
 
-  # Reads the raw topic and scores each transaction through the API.
   consumer:
     build:
       context: .
@@ -62,14 +61,17 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       PAYGUARD_API_URL: http://payguard-api:8000
+      REDIS_HOST: payguard-redis
+      REDIS_PORT: 6379
     depends_on:
       kafka:
         condition: service_healthy
       payguard-api:
         condition: service_healthy
     restart: on-failure
+    networks:
+      - payguard-net
 
-  # Run on demand: docker compose run --rm producer --limit 200 --rate 10
   producer:
     build:
       context: .
@@ -87,6 +89,13 @@ services:
         source: ./data/raw
         target: /app/data/raw
         read_only: true
+    networks:
+      - payguard-net
 
 volumes:
   kafka-data:
+
+networks:
+  payguard-net:
+    external: true
+    name: payguard-net

@@ -14,3 +14,4 @@ COPY src/ingestion/ /app/src/ingestion/
 COPY configs/kafka.json /app/configs/kafka.json
 
 CMD ["python", "-m", "src.ingestion.consumer"]
+COPY src/features/ /app/src/features/
