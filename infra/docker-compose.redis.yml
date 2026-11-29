@@ -1,0 +1,28 @@
+version: "3.8"
+
+services:
+  payguard-redis:
+    image: redis:7.2-alpine
+    container_name: payguard-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - payguard-net
+  
+volumes:
+  redis-data:
+    name: payguard_redis_data
+
+networks:
+  payguard-net:
+    name: payguard-net
+    driver: bridge

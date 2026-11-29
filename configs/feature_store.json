@@ -1,0 +1,26 @@
+{
+  "feature_store": {
+    "project_name": "payguard_feature_store",
+    "provider": "local",
+    "redis": {
+      "host": "127.0.0.1",
+      "port": 6379,
+      "db": 0,
+      "timeout_seconds": 2,
+      "ttl_user_state_days": 30,
+      "ttl_merchant_profile_days": 90
+    },
+    "offline_store": {
+      "format": "parquet",
+      "base_path": "data/features"
+    },
+    "velocity_windows_seconds": {
+      "1m": 60,
+      "10m": 600,
+      "1h": 3600,
+      "24h": 86400
+    },
+    "rapid_fire_threshold_seconds": 10.0,
+    "fallback_in_memory": true
+  }
+}

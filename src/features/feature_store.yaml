@@ -1,0 +1,11 @@
+project: payguard_feature_store
+registry: data/registry.db
+provider: local
+online_store:
+  type: redis
+  connection_string: "${REDIS_HOST:-127.0.0.1}:${REDIS_PORT:-6379}"
+offline_store:
+  type: file
+entity_key_serialization_version: 2
+flags:
+  alpha_features: false
