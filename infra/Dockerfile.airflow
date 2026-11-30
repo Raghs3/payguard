@@ -1,0 +1,23 @@
+FROM apache/airflow:2.10.4
+
+# LightGBM's Linux wheel needs the OpenMP runtime.
+USER root
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o airflow -g root /opt/payguard /opt/payguard-venv
+
+USER airflow
+COPY infra/requirements-airflow.txt /opt/payguard/requirements-airflow.txt
+RUN python -m venv /opt/payguard-venv \
+    && /opt/payguard-venv/bin/pip install --no-cache-dir --timeout 120 --retries 10 -r /opt/payguard/requirements-airflow.txt
+
+COPY src/ /opt/payguard/src/
+COPY pipelines/ /opt/payguard/pipelines/
+COPY configs/ /opt/payguard/configs/
+COPY pipelines/retraining_dag.py /opt/airflow/dags/retraining_dag.py
+
+# Data, models and reports are mounted under PAYGUARD_HOME when the container runs.
+ENV PAYGUARD_HOME=/opt/payguard \
+    PAYGUARD_PYTHON=/opt/payguard-venv/bin/python \
+    AIRFLOW__CORE__LOAD_EXAMPLES=false

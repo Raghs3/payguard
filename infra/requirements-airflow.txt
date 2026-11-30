@@ -1,0 +1,9 @@
+# Retraining dependencies for the Airflow image (infra/Dockerfile.airflow).
+# They go into their own virtual environment so they cannot clash with Airflow's
+# packages. Versions match the serving image, which loads the models trained here.
+pandas==2.2.3
+numpy==2.2.2
+scikit-learn==1.7.2
+lightgbm==4.7.0
+joblib==1.5.2
+scipy==1.18.1
