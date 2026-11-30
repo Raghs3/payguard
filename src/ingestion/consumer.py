@@ -227,8 +227,6 @@ def handle_message(
     except (TypeError, ValueError) as exc:
         return dead_letter("invalid_json", str(exc))
 
-    # 2. Validate feature-store identity and required fields.
-   
     # 3. Score through FastAPI.
     try:
         result, latency_ms = score(
@@ -405,21 +403,33 @@ def run(
                 if card_id is None and message.key() is not None:
                     card_id = message.key().decode("utf-8")
 
-                if card_id is None:
-                    raise ValueError("Cannot update Redis: card identifier missing")
+                # Bad data can never succeed on a retry, so it must not stop
+                # the stream: the score is already published. Redis errors are
+                # not caught, so the offset stays uncommitted until Redis is back.
+                try:
+                    if card_id is None:
+                        raise ValueError("card identifier missing")
 
-                feature_store.update_user_state_with_transaction(
-                    user_id=card_id,
-                    transaction=transaction,
-                )
+                    feature_store.update_user_state_with_transaction(
+                        user_id=card_id,
+                        transaction=transaction,
+                    )
 
-                logger.info(
-                    "Redis updated: transaction=%s card=%s",
-                    transaction[ID_COL],
-                    card_id,
-                )
+                except (TypeError, ValueError, OverflowError) as exc:
+                    logger.warning(
+                        "Feature state not updated: transaction=%s (%s)",
+                        transaction.get(ID_COL),
+                        exc,
+                    )
 
-            # STEP 4: Commit only after successful Redis update.
+                else:
+                    logger.debug(
+                        "Redis updated: transaction=%s card=%s",
+                        transaction.get(ID_COL),
+                        card_id,
+                    )
+
+            # STEP 4: Commit after the output and any state update are done.
             consumer.commit(
                 message=message,
                 asynchronous=False,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 from numbers import Real
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,8 @@ from src.features.transformations import enrich_transaction_vector
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL_PATH = Path("models/payguard-lightgbm-demo.joblib")
+DEFAULT_MODEL_PATH = Path("models/payguard-lightgbm.joblib")
+FEATURE_STORE_RETRY_SECONDS = 30
 
 
 def _validate_transaction(transaction: dict[str, Any], preprocessor):
@@ -131,6 +133,7 @@ def create_app(
 
     app.state.model_package = None
     app.state.feature_store = None
+    app.state.features_paused_until = 0.0
 
     def get_package():
         if app.state.model_package is None:
@@ -164,6 +167,9 @@ def create_app(
         """
 
         card_identifier = _get_card_identifier(transaction)
+
+        if time.monotonic() < app.state.features_paused_until:
+            return None
 
         if card_identifier is None:
             logger.debug(
@@ -202,6 +208,11 @@ def create_app(
         except Exception:
             # Feature-store failure must not silently approve or reject
             # a transaction. The existing model remains operational.
+            # Skip the store for a while so an outage does not add its
+            # connection timeout to every prediction.
+            app.state.features_paused_until = (
+                time.monotonic() + FEATURE_STORE_RETRY_SECONDS
+            )
             logger.exception(
                 "Behavioural enrichment failed; continuing with model scoring"
             )
@@ -238,6 +249,11 @@ def create_app(
             redis_connected = (
                 backend_name == "RedisFeatureStoreBackend"
             )
+
+            # Ask the server now: the backend object outlives an outage.
+            client = getattr(feature_store.backend, "client", None)
+            if client is not None:
+                client.ping()
 
             return {
                 "status": "ok" if redis_connected else "degraded",

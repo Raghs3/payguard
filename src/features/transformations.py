@@ -150,7 +150,8 @@ def compute_merchant_and_device_features(
 
     is_foreign_country = 0
     if primary_country and current_ip_country:
-        is_foreign_country = 1 if current_ip_country.lower() != primary_country.lower() else 0
+        # IEEE-CIS addr2 is a numeric country code, so compare as text.
+        is_foreign_country = 1 if str(current_ip_country).lower() != str(primary_country).lower() else 0
 
     return {
         "distinct_merchants_24h": len(unique_merchants),

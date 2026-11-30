@@ -19,6 +19,13 @@ from .transformations import (
 
 logger = logging.getLogger("payguard.features")
 
+# Placeholder returned for a merchant with no stored profile.
+DEFAULT_MERCHANT_PROFILE = {
+    "historical_chargeback_rate": 0.01,
+    "total_transactions_30d": 100,
+    "merchant_fraud_risk_score": 0.05,
+}
+
 
 class InMemoryFeatureStore:
     """In-memory feature cache for local testing, CI, and fallback."""
@@ -68,11 +75,7 @@ class InMemoryFeatureStore:
     def get_merchant_profile(self, merchant_id: str) -> Dict[str, Any]:
         return self._merchants.get(
             str(merchant_id),
-            {
-                "historical_chargeback_rate": 0.01,
-                "total_transactions_30d": 100,
-                "merchant_fraud_risk_score": 0.05,
-            },
+            dict(DEFAULT_MERCHANT_PROFILE),
         )
 
     def save_merchant_profile(
@@ -125,6 +128,26 @@ class RedisFeatureStoreBackend:
             key,
             ttl_seconds,
             json.dumps(state),
+        )
+
+    def get_merchant_profile(self, merchant_id: str) -> Dict[str, Any]:
+        val = self.client.get(f"payguard:merchant:{merchant_id}")
+
+        if val:
+            return json.loads(val)
+
+        return dict(DEFAULT_MERCHANT_PROFILE)
+
+    def save_merchant_profile(
+        self,
+        merchant_id: str,
+        profile: Dict[str, Any],
+        ttl_seconds: int = 7776000,
+    ) -> None:
+        self.client.setex(
+            f"payguard:merchant:{merchant_id}",
+            ttl_seconds,
+            json.dumps(profile),
         )
 
     def update_user_state_atomic(
