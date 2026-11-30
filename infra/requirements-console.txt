@@ -1,0 +1,12 @@
+# Web console (infra/Dockerfile.console). The same pinned libraries the API,
+# the ingestion and the retraining images already use.
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+pandas==2.2.3
+numpy==2.2.2
+scikit-learn==1.7.2
+scipy==1.18.1
+lightgbm==4.7.0
+joblib==1.5.2
+redis==5.2.1
+confluent-kafka==2.16.2

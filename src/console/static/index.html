@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PayGuard Console</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <strong>PayGuard</strong>
+      <span>Real-time payment fraud detection · running on AWS</span>
+    </div>
+    <div class="header-actions">
+      <a id="link-mlflow" target="_blank" rel="noopener">MLflow ↗</a>
+      <a id="link-airflow" target="_blank" rel="noopener">Airflow ↗</a>
+      <button id="reset" class="secondary">Reset demo</button>
+    </div>
+  </header>
+  <nav id="tabs">
+    <button data-tab="overview" class="active">1 · Overview</button>
+    <button data-tab="models">2 · Models</button>
+    <button data-tab="payments">3 · Send a payment</button>
+    <button data-tab="live">4 · Live stream</button>
+    <button data-tab="history">5 · Card history</button>
+    <button data-tab="drift">6 · Drift &amp; retraining</button>
+    <button data-tab="lab">7 · Promotion</button>
+  </nav>
+  <div id="toast" hidden></div>
+
+  <main>
+    <section id="overview">
+      <h2>How a payment flows</h2>
+      <div class="flow">
+        <div>Payment<small>replayed IEEE-CIS data</small></div><i>→</i>
+        <div>Kafka<small>queue</small></div><i>→</i>
+        <div>Consumer<small>reads and forwards</small></div><i>→</i>
+        <div>Model API<small>LightGBM score</small></div><i>→</i>
+        <div>Scores &amp; alerts<small>Kafka topics</small></div>
+      </div>
+      <p class="muted">Redis keeps each card's recent history. MLflow records experiments. Monitoring checks for drift; Airflow retrains and a new model must beat the current one.</p>
+      <h2>Services</h2>
+      <div id="services" class="tiles"></div>
+      <h2>Deployed model</h2>
+      <div id="model-tiles" class="tiles"></div>
+      <h2>What this deployment is, and is not</h2>
+      <ul>
+        <li>One AWS EC2 server running containers; no managed AWS services and no deployment from CI.</li>
+        <li>Drift is injected by us on real data, and each check is started by hand.</li>
+        <li>Monitoring reads data files, not the live Kafka stream.</li>
+        <li>Airflow retrains on a 100,000-transaction sample and a copy of the model. It never changes the live API.</li>
+        <li>Redis card history is stored but is not a model input.</li>
+      </ul>
+    </section>
+
+    <section id="models" hidden>
+      <h2>Model comparison</h2>
+      <p class="muted">Average PR-AUC over 5 time-ordered folds, untuned defaults. Higher is better. PR-AUC is used because only about 3.5% of payments are fraud.</p>
+      <div id="benchmark" class="card"></div>
+      <h2>MLflow model registry</h2>
+      <div id="versions" class="card"></div>
+      <h2>MLflow experiments</h2>
+      <div class="row">
+        <label>Experiment <select id="experiment"></select></label>
+      </div>
+      <div id="runs" class="card scroll"></div>
+    </section>
+
+    <section id="payments" hidden>
+      <h2>Score one real payment</h2>
+      <p class="muted">These payments come from the newest 20% of the data, which the model did not train on.</p>
+      <div class="row">
+        <button data-sample="genuine">Genuine example</button>
+        <button data-sample="fraud">Fraud example</button>
+        <button data-sample="random" class="secondary">Random payment</button>
+        <button data-sample="random_fraud" class="secondary">Random fraud</button>
+      </div>
+      <div class="columns">
+        <div class="card">
+          <h3 id="payment-title">Choose a payment</h3>
+          <form id="fields"></form>
+          <div class="row" id="score-actions" hidden>
+            <button id="score">Score it</button>
+            <label class="check"><input type="checkbox" id="via-kafka"> also send through Kafka</label>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Model answer</h3>
+          <div id="verdict" class="muted">No score yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="live" hidden>
+      <h2>Live stream through Kafka</h2>
+      <div class="row">
+        <label>Payments <input id="count" type="number" value="300" min="1" max="2000"></label>
+        <label>Per second <input id="rate" type="number" value="15" min="1" max="100"></label>
+        <button id="start">Start stream</button>
+        <button id="stop" class="secondary">Stop</button>
+        <button id="clear" class="secondary">Clear view</button>
+        <span id="stream-state" class="muted"></span>
+      </div>
+      <div id="live-tiles" class="tiles"></div>
+      <div class="columns">
+        <div class="card">
+          <h3>Fraud probability of scored payments</h3>
+          <div id="histogram"></div>
+        </div>
+        <div class="card">
+          <h3>Card history in Redis</h3>
+          <p class="muted">Click a card number in the table.</p>
+          <pre id="card-state">No card selected.</pre>
+        </div>
+      </div>
+      <div class="row"><label class="check"><input type="checkbox" id="only-alerts"> show alerts only</label></div>
+      <div class="card scroll"><table id="events"></table></div>
+    </section>
+
+    <section id="history" hidden>
+      <h2>Does card history help the model?</h2>
+      <p class="muted">Trains small demo models on 200,000 real payments, without and with the card-history features. The history is replayed in memory with the same code the consumer runs for Redis, so each payment only sees earlier ones. The live Redis and the deployed model are not touched.</p>
+      <div class="row">
+        <button id="history-run">Run the comparison</button>
+        <span class="muted">Takes about a minute.</span>
+      </div>
+      <div id="history-job" class="progress" hidden></div>
+      <div id="history-verdict"></div>
+      <div id="history-results" class="card scroll"></div>
+      <details>
+        <summary>Card-history features added</summary>
+        <p id="history-features" class="muted"></p>
+      </details>
+    </section>
+
+    <section id="drift" hidden>
+      <h2>Step A · Check for drift</h2>
+      <p class="muted">Compares the newest payments with older ones using a copy of the deployed 431-feature model. Six columns are watched for drift.</p>
+      <div class="card">
+        <div class="row">
+          <button id="check-normal">Check normal traffic</button>
+          <button id="check-drift" class="warn">Inject drift and check</button>
+        </div>
+        <details>
+          <summary>Change how much drift is injected</summary>
+          <div class="row" id="drift-settings">
+            <label>Amount × <input name="amount_multiplier" type="number" step="0.5" min="0.1" max="20"></label>
+            <label>Share moved to product C <input name="product_share" type="number" step="0.1" min="0" max="1"></label>
+            <label>Counters × <input name="counter_scale" type="number" step="0.5" min="0.1" max="10"></label>
+            <label>Counters + <input name="counter_offset" type="number" step="1" min="0" max="20"></label>
+          </div>
+        </details>
+        <div id="drift-job" class="progress" hidden></div>
+        <div id="drift-result"></div>
+      </div>
+      <h2>Step B · Retrain with Airflow</h2>
+      <p class="muted">The DAG reads the latest drift report. Without drift it skips training. With drift it trains a challenger on a 100,000-payment sample and keeps the current model unless the challenger is better.</p>
+      <div class="card">
+        <div class="row">
+          <button id="trigger">Trigger the Airflow DAG</button>
+          <span id="saved-trigger" class="muted"></span>
+        </div>
+        <div id="tasks" class="tasks"></div>
+        <div id="decision"></div>
+        <pre id="task-log" hidden></pre>
+        <h3>Recent runs</h3>
+        <div id="dag-runs" class="scroll"></div>
+      </div>
+    </section>
+
+    <section id="lab" hidden>
+      <h2>Full loop: drift, retrain, promote</h2>
+      <p class="muted">Uses separate small demo models (24 features, less data) so each step takes seconds. The deployed model is not touched.</p>
+      <div class="row">
+        <button id="lab-step">Run next step</button>
+        <button id="lab-all" class="secondary">Run all steps</button>
+        <button id="lab-reset" class="secondary">Start over</button>
+      </div>
+      <div id="lab-job" class="progress" hidden></div>
+      <div id="lab-steps"></div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
