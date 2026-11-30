@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import shutil
 import time
 from dataclasses import asdict, dataclass
@@ -75,6 +76,19 @@ class RetrainingOutcome:
             "backup_path": self.backup_path,
             "manifest_path": self.manifest_path,
         }
+
+
+def load_training_data(raw_dir: str | Path) -> pd.DataFrame | None:
+    """Read the labelled transactions, joined with identity data when present."""
+    raw_dir = Path(raw_dir)
+    txn_file = raw_dir / "train_transaction.csv"
+    if not txn_file.exists():
+        return None
+    df = pd.read_csv(txn_file)
+    id_file = raw_dir / "train_identity.csv"
+    if id_file.exists():
+        df = df.merge(pd.read_csv(id_file), on=ID_COL, how="left")
+    return df
 
 
 def make_features_and_target(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
@@ -173,6 +187,8 @@ def retrain_pipeline(
     champion_metrics: ModelMetrics | None = None
     champion_package = incumbent_package
 
+    champion_exists = champion_package is not None or target_model_path.exists()
+
     if champion_package is None and target_model_path.exists():
         try:
             champion_package = load_model_package(target_model_path)
@@ -204,6 +220,12 @@ def retrain_pipeline(
         decision_reason = (
             f"REJECTED: Challenger latency ({challenger_metrics.latency_p99_ms:.2f}ms) "
             f"exceeds production SLA ({max_latency}ms)."
+        )
+    elif champion_exists and champion_metrics is None:
+        # Never replace a model that could not be compared against.
+        decision_reason = (
+            "REJECTED: Existing champion could not be loaded or evaluated on this data, "
+            "so the challenger cannot be compared with it."
         )
     elif champion_metrics is None:
         # First model deployment
@@ -241,9 +263,12 @@ def retrain_pipeline(
             backup_file = backup_dir / f"{target_model_path.stem}_{now_str}{target_model_path.suffix}"
             shutil.copy2(target_model_path, backup_file)
             backup_path_str = str(backup_file)
-            target_model_path.unlink()  # remove before save_model_package writes cleanly
 
-        save_model_package(target_model_path, challenger, preprocessor)
+        # Write beside the target, then swap in one step, so a failed write
+        # leaves the champion in place.
+        staged_path = target_model_path.with_name(f"{target_model_path.name}.{now_str}.tmp")
+        save_model_package(staged_path, challenger, preprocessor)
+        os.replace(staged_path, target_model_path)
         logger.info("Promoted new model to %s", target_model_path)
 
     # 8. Write Audit Manifest
@@ -273,19 +298,9 @@ def main():
     args = parser.parse_args()
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
-    raw_path = Path(args.data)
-    txn_file = raw_path / "train_transaction.csv"
-    id_file = raw_path / "train_identity.csv"
-
-    if txn_file.exists():
-        df_txn = pd.read_csv(txn_file)
-        if id_file.exists():
-            df_id = pd.read_csv(id_file)
-            df = df_txn.merge(df_id, on=ID_COL, how="left")
-        else:
-            df = df_txn
-    else:
-        print(f"Dataset not found at {raw_path}. Run with demo or simulated data.")
+    df = load_training_data(args.data)
+    if df is None:
+        print(f"Dataset not found at {args.data}. Run with demo or simulated data.")
         return
 
     outcome = retrain_pipeline(df, cfg)

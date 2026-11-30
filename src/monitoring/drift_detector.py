@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import pandas as pd
@@ -293,9 +293,13 @@ class PerformanceDriftDetector:
         cur_prec_at_k = metrics["precision_at_k"]
         pr_auc_drop = float(self.ref_pr_auc - cur_pr_auc)
 
-        is_degraded = (pr_auc_drop >= self.drop_threshold) and (len(y_true) >= 50)
+        # PR-AUC is undefined when the labels are all one class.
+        measurable = len(set(y_true)) > 1
+        is_degraded = measurable and (pr_auc_drop >= self.drop_threshold) and (len(y_true) >= 50)
 
-        if is_degraded:
+        if not measurable:
+            rec = "Performance not measurable: labels must include both fraud and non-fraud."
+        elif is_degraded:
             rec = (
                 f"Model degradation detected! PR-AUC dropped by {pr_auc_drop:.3f} "
                 f"({self.ref_pr_auc:.3f} -> {cur_pr_auc:.3f}). Urgent retraining required."

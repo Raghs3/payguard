@@ -56,12 +56,10 @@ def prepare_training_data_task(**context) -> dict[str, Any]:
 
 def train_and_gate_task(**context) -> dict[str, Any]:
     """Task 3 & 4: Execute champion-challenger training and gating pipeline."""
-    from pipelines.retrain import retrain_pipeline
+    from pipelines.retrain import load_training_data, retrain_pipeline
 
-    raw_dir = Path("data/raw")
-    if (raw_dir / "train_transaction.csv").exists():
-        import pandas as pd
-        df = pd.read_csv(raw_dir / "train_transaction.csv")
+    df = load_training_data("data/raw")
+    if df is not None:
         outcome = retrain_pipeline(df)
         return outcome.to_dict()
     else:
@@ -81,7 +79,7 @@ def notify_status_task(**context) -> str:
 # Airflow DAG definition
 try:
     from airflow import DAG
-    from airflow.operators.python import PythonOperator
+    from airflow.operators.python import PythonOperator, ShortCircuitOperator
 
     dag = DAG(
         dag_id="payguard_fraud_model_retraining",
@@ -94,7 +92,8 @@ try:
     )
 
     with dag:
-        t1 = PythonOperator(
+        # Skips the remaining tasks when monitoring reports no drift.
+        t1 = ShortCircuitOperator(
             task_id="check_drift_triggers",
             python_callable=check_drift_triggers_task,
         )
