@@ -1,0 +1,52 @@
+# HTTPS in front of everything public.
+#   <host>          web console (password); /predict and /health with an API key
+#   mlflow.<host>   MLflow (password)
+#   airflow.<host>  Airflow (password, then Airflow's own sign-in)
+# The user name is "payguard"; setup-web.sh creates the password.
+(password) {
+	basic_auth {
+		payguard {$PAYGUARD_UI_HASH}
+	}
+}
+
+{$PAYGUARD_HOST} {
+	request_body {
+		max_size 1MB
+	}
+
+	@keyed header X-API-Key {$PAYGUARD_API_KEY}
+	@api path /predict /health /health/features
+
+	handle @keyed {
+		handle @api {
+			reverse_proxy payguard-api:8000
+		}
+		handle {
+			respond "Not found" 404
+		}
+	}
+
+	# The API routes always need the key, never the password.
+	handle @api {
+		respond "Missing or invalid API key" 401
+	}
+
+	handle {
+		import password
+		reverse_proxy console:8090
+	}
+}
+
+mlflow.{$PAYGUARD_HOST} {
+	import password
+	reverse_proxy mlflow:5000 {
+		header_up -Authorization
+	}
+}
+
+airflow.{$PAYGUARD_HOST} {
+	import password
+	reverse_proxy airflow:8080 {
+		header_up -Authorization
+	}
+}

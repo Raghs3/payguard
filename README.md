@@ -103,7 +103,7 @@ See [`docs/PRD.md`](docs/PRD.md) for the problem and scope, [`docs/ARCHITECTURE.
 
 The implemented deployment is local: a Python FastAPI service or a Docker container loads a prebuilt model package and scores one transaction per request. Docker exposes port `8000`. The container does not contain training data or the model package; Compose mounts the local model package read-only when the container starts.
 
-There is no cloud, Kubernetes, or production deployment configured. Kafka and Redis run locally. The Feast definitions and the Airflow DAG are included but are not run by Docker Compose.
+The same stack can be deployed to one AWS EC2 server, with MLflow, Airflow, a web console (`src/console/`) and an HTTPS proxy that requires an API key for the API and a password for the web pages: see [`infra/aws/README.md`](infra/aws/README.md). There is no Kubernetes, managed-service or production-grade deployment. The local Compose file does not run Airflow; the Feast definitions are not run anywhere.
 
 ## Model packaging and MLflow
 
@@ -268,10 +268,10 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 - `/predict` requires every one of the package’s 431 features. The feature names and order are stored in the package; callers should use the training/serving preprocessing contract.
 - Missing or unseen categorical values are encoded as missing values and use LightGBM’s learned missing-value behavior.
 - The current tuning results lack the holdout metadata field, so final training warns that its evaluation may be optimistic.
-- The API has no authentication. Kafka and Redis are single local instances without encryption or authentication.
+- The API itself has no authentication; on AWS the proxy in front of it checks one shared API key. Kafka and Redis are single instances without encryption or authentication.
 - Behavioural features from Redis are computed but are not inputs to the model, so they do not change any score.
 - Drift monitoring and retraining are run by hand; they do not read the Kafka topics. A promoted model is used after the API is restarted.
-- No cloud or Kubernetes deployment is configured.
+- The AWS deployment is a single server run by a script, with no redundancy, automatic deployment from CI, or Kubernetes.
 
 ## Branching and workflow
 

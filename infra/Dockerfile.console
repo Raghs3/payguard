@@ -1,0 +1,23 @@
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# LightGBM's Linux wheel needs the OpenMP runtime.
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY infra/requirements-console.txt /app/requirements-console.txt
+RUN pip install --no-cache-dir --timeout 120 --retries 10 -r /app/requirements-console.txt
+
+# Data, models and reports are mounted at runtime.
+COPY src/ /app/src/
+COPY pipelines/ /app/pipelines/
+COPY configs/ /app/configs/
+
+EXPOSE 8090
+
+CMD ["uvicorn", "--factory", "src.console.app:main_app", "--host", "0.0.0.0", "--port", "8090"]
