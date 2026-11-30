@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -25,9 +27,14 @@ DEFAULT_ARGS = {
 }
 
 
+def _project_root() -> Path:
+    """Folder holding configs/, data/, models/ and reports/ (PAYGUARD_HOME, else the cwd)."""
+    return Path(os.environ.get("PAYGUARD_HOME", "."))
+
+
 def check_drift_triggers_task(**context) -> bool:
     """Task 1: Inspect monitoring report to determine if retraining trigger was activated."""
-    report_file = Path("reports/monitoring/latest_monitoring_report.json")
+    report_file = _project_root() / "reports/monitoring/latest_monitoring_report.json"
     if not report_file.exists():
         logger.info("No active drift report found. Proceeding with scheduled run.")
         return True
@@ -45,7 +52,7 @@ def check_drift_triggers_task(**context) -> bool:
 def prepare_training_data_task(**context) -> dict[str, Any]:
     """Task 2: Ingest historical data and newly confirmed fraud chargeback labels."""
     logger.info("Loading latest confirmed transactions and labels...")
-    raw_dir = Path("data/raw")
+    raw_dir = _project_root() / "data/raw"
     has_data = (raw_dir / "train_transaction.csv").exists()
     return {
         "data_ready": True,
@@ -54,8 +61,38 @@ def prepare_training_data_task(**context) -> dict[str, Any]:
     }
 
 
+def _retrain_with_interpreter(python: str) -> dict[str, Any]:
+    """Run the pipeline under another interpreter and return the manifest it wrote.
+
+    Airflow's own environment does not hold the model libraries, so the Airflow
+    image keeps them in a separate virtual environment.
+    """
+    root = _project_root()
+    if not (root / "data/raw/train_transaction.csv").exists():
+        raise FileNotFoundError(f"No training data under {root / 'data/raw'}")
+
+    reports_dir = root / "reports/retraining"
+    before = set(reports_dir.glob("retraining_manifest_*.json"))
+    result = subprocess.run(
+        [python, "-m", "pipelines.retrain"], cwd=root, capture_output=True, text=True
+    )
+    for line in (result.stdout + result.stderr).splitlines():
+        logger.info("retrain | %s", line)
+    if result.returncode != 0:
+        raise RuntimeError(f"Retraining failed with exit code {result.returncode}")
+
+    written = sorted(set(reports_dir.glob("retraining_manifest_*.json")) - before)
+    if not written:
+        raise RuntimeError("Retraining finished without writing a manifest")
+    return json.loads(written[-1].read_text(encoding="utf-8"))
+
+
 def train_and_gate_task(**context) -> dict[str, Any]:
     """Task 3 & 4: Execute champion-challenger training and gating pipeline."""
+    python = os.environ.get("PAYGUARD_PYTHON")
+    if python:
+        return _retrain_with_interpreter(python)
+
     from pipelines.retrain import load_training_data, retrain_pipeline
 
     df = load_training_data("data/raw")
