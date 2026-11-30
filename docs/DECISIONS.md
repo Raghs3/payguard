@@ -4,6 +4,9 @@ Design decisions and why they were made. Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-11-30 | A web console (plain HTML/JS and FastAPI), MLflow and Airflow are public behind HTTPS and one shared password; replaces the SSH-tunnel-only rule below | The demo can be run from any browser without the laptop, using no new libraries |
+| 2026-11-30 | First AWS deployment is one EC2 server running Docker Compose, defined in CloudFormation | Reuses the tested stack, costs little and could be built the same day; managed services need more setup and money |
+| 2026-11-30 | Only the API is public, through HTTPS with an API key; dashboards use an SSH tunnel | Kafka, Redis, MLflow and Airflow have no protection suited to the internet |
 | 2026-11-30 | Redis is part of the main Compose file | One command starts the whole stack |
 | 2026-11-30 | Redis features are computed but not fed to the model | The model was trained without them; adding them needs retraining |
 | 2026-11-30 | Bad data skips the feature update; a Redis outage stops the consumer without committing | Bad data never succeeds on retry; an outage does |
