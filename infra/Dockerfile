@@ -2,7 +2,7 @@ FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PAYGUARD_MODEL_PATH=/app/models/payguard-lightgbm-demo.joblib \
+    PAYGUARD_MODEL_PATH=/app/models/payguard-lightgbm.joblib \
     PAYGUARD_FRAUD_THRESHOLD=0.5
 
 WORKDIR /app

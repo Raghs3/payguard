@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir -r /app/requirements-ingestion.txt
 # Only the streaming code and its config. The dataset is mounted at runtime.
 COPY src/__init__.py /app/src/__init__.py
 COPY src/ingestion/ /app/src/ingestion/
+COPY src/features/ /app/src/features/
 COPY configs/kafka.json /app/configs/kafka.json
 
 CMD ["python", "-m", "src.ingestion.consumer"]
-COPY src/features/ /app/src/features/
