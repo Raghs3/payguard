@@ -1,6 +1,6 @@
 # PayGuard — Real-Time Digital Payment Fraud Detection
 
-PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payment transactions. The implemented path trains and packages a LightGBM model, serves predictions through FastAPI, streams transactions through Kafka for scoring (see [`docs/KAFKA.md`](docs/KAFKA.md)), and runs locally in Docker. The repository also contains design plans for feature-store, monitoring, and orchestration work; those components are not built yet.
+PayGuard is an MLOps course project (AI3206C) for fraud scoring on digital payment transactions. It trains and packages a LightGBM model, serves predictions through FastAPI, streams transactions through Kafka for scoring ([`docs/KAFKA.md`](docs/KAFKA.md)), keeps per-card history in a Redis online feature store ([`docs/FEATURE_STORE.md`](docs/FEATURE_STORE.md)), and runs locally in Docker. Drift monitoring and champion-challenger retraining are available as offline tools ([`docs/MONITORING_AND_RETRAINING.md`](docs/MONITORING_AND_RETRAINING.md)).
 
 ## Quick start: from a fresh clone to live fraud alerts
 
@@ -39,7 +39,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-The first start downloads images and takes a few minutes. `kafka` and `payguard-api` should show `healthy`, and `consumer` should be `Up`. The API documentation is at `http://127.0.0.1:8000/docs`.
+The first start downloads images and takes a few minutes. `kafka`, `payguard-redis` and `payguard-api` should show `healthy`, and `consumer` should be `Up`. The API documentation is at `http://127.0.0.1:8000/docs`.
 
 **6. Watch fraud scoring.** In one terminal:
 
@@ -58,8 +58,8 @@ After about 25 seconds, scored transactions appear in the first terminal, with `
 **7. Stop**
 
 ```powershell
-docker compose down       # stop, keeping Kafka messages
-docker compose down -v    # stop and erase Kafka messages for a clean start
+docker compose down       # stop, keeping Kafka messages and Redis history
+docker compose down -v    # stop and erase both for a clean start
 ```
 
 **Run the tests** (no data or Docker needed):
@@ -86,24 +86,24 @@ More on Kafka (topics, design, demo script, results) is in [`docs/KAFKA.md`](doc
 ├── reports/                    # Tuning and benchmark results
 ├── src/
 │   ├── ingestion/               # Kafka producer and scoring consumer
-│   ├── features/                # Planned feature engineering placeholder
+│   ├── features/                # Behavioural features and Redis feature store
 │   ├── models/                  # Training and model package code
 │   ├── serving/                 # FastAPI application
-│   └── monitoring/              # Planned monitoring placeholder
-├── pipelines/                   # Planned orchestration placeholder
+│   └── monitoring/              # Drift and performance checks, HTML report
+├── pipelines/                   # Retraining pipeline and Airflow DAG
 ├── tests/                       # Synthetic model and API tests
 ├── .github/workflows/ci.yml     # Tests and Docker build check
 ├── .dockerignore                # Excludes data and model artifacts from images
-└── docker-compose.yml           # Kafka, API and consumer; read-only model mount
+└── docker-compose.yml           # Kafka, Redis, API and consumer; read-only model mount
 ```
 
-See [`docs/PRD.md`](docs/PRD.md) for the problem and scope, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the system design, [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for model comparisons, and [`docs/FEATURE_STORE_DESIGN.md`](docs/FEATURE_STORE_DESIGN.md) for the feature-store proposal.
+See [`docs/PRD.md`](docs/PRD.md) for the problem and scope, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the system design, [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for model comparisons, and [`docs/FEATURE_STORE.md`](docs/FEATURE_STORE.md) for the online feature store.
 
 ## Deployment overview
 
 The implemented deployment is local: a Python FastAPI service or a Docker container loads a prebuilt model package and scores one transaction per request. Docker exposes port `8000`. The container does not contain training data or the model package; Compose mounts the local model package read-only when the container starts.
 
-There is no cloud, Kubernetes, or production deployment configured. Kafka streaming runs locally (see [`docs/KAFKA.md`](docs/KAFKA.md)). The Feast feature store, monitoring, and Airflow pipeline directories are plans/placeholders.
+There is no cloud, Kubernetes, or production deployment configured. Kafka and Redis run locally. The Feast definitions and the Airflow DAG are included but are not run by Docker Compose.
 
 ## Model packaging and MLflow
 
@@ -184,6 +184,7 @@ This request-generation example reads the local dataset on the host; the API con
 |---|---|---|
 | `PAYGUARD_MODEL_PATH` | `models/payguard-lightgbm.joblib` locally; `/app/models/payguard-lightgbm.joblib` in the image | Path to the packaged model and preprocessing state |
 | `PAYGUARD_FRAUD_THRESHOLD` | `0.5` | Probability cutoff for returning `fraud_prediction: true` |
+| `REDIS_HOST`, `REDIS_PORT` | `127.0.0.1`, `6379` | Online feature store. Predictions still work when Redis is unavailable |
 
 Windows PowerShell example for local serving:
 
@@ -245,7 +246,7 @@ docker compose ps
 Invoke-RestMethod -Uri http://127.0.0.1:8000/health -Method Get
 ```
 
-Compose also starts Kafka and the scoring consumer ([`docs/KAFKA.md`](docs/KAFKA.md)). The API service publishes `8000:8000` and mounts the host `models/` directory at `/app/models` as read-only. Follow the valid `POST /predict` example above to score a real row. View logs and stop the service with:
+Compose also starts Kafka, Redis and the scoring consumer ([`docs/KAFKA.md`](docs/KAFKA.md)). The API service publishes `8000:8000` and mounts the host `models/` directory at `/app/models` as read-only. Follow the valid `POST /predict` example above to score a real row. View logs and stop the service with:
 
 ```powershell
 docker compose logs -f payguard-api
@@ -267,7 +268,9 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 - `/predict` requires every one of the package’s 431 features. The feature names and order are stored in the package; callers should use the training/serving preprocessing contract.
 - Missing or unseen categorical values are encoded as missing values and use LightGBM’s learned missing-value behavior.
 - The current tuning results lack the holdout metadata field, so final training warns that its evaluation may be optimistic.
-- The API has no authentication, online feature store, drift monitoring, or automated retraining integration yet. Kafka is a single local broker without encryption or authentication.
+- The API has no authentication. Kafka and Redis are single local instances without encryption or authentication.
+- Behavioural features from Redis are computed but are not inputs to the model, so they do not change any score.
+- Drift monitoring and retraining are run by hand; they do not read the Kafka topics. A promoted model is used after the API is restarted.
 - No cloud or Kubernetes deployment is configured.
 
 ## Branching and workflow
@@ -285,6 +288,8 @@ The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on p
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design and data flow |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Design decisions and their reasons |
 | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) | Model comparisons and evaluation notes |
-| [`docs/FEATURE_STORE_DESIGN.md`](docs/FEATURE_STORE_DESIGN.md) | Proposed feature-store design |
+| [`docs/FEATURE_STORE.md`](docs/FEATURE_STORE.md) | Online feature store: what is built and how to run it |
+| [`docs/FEATURE_STORE_DESIGN.md`](docs/FEATURE_STORE_DESIGN.md) | Earlier feature-store design draft |
+| [`docs/MONITORING_AND_RETRAINING.md`](docs/MONITORING_AND_RETRAINING.md) | Drift monitoring and retraining |
 | [`docs/KAFKA.md`](docs/KAFKA.md) | Streaming: run guide, demo script, design and results |
 | [`data/README.md`](data/README.md) | Dataset source and local download instructions |

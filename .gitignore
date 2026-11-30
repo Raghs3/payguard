@@ -65,3 +65,13 @@ tuning_log.txt
 # Team-visible docs and result tables (re-include after the broad *.md / *.csv rules)
 !docs/*.md
 !reports/*.csv
+
+# PayGuard generated monitoring and retraining reports
+reports/monitoring/
+reports/retraining/
+# --- PayGuard local integration testing ---
+create_test_data.py
+data/raw/*
+redis-data/
+dump.rdb
+appendonlydir/
