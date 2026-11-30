@@ -19,13 +19,13 @@ holdout CSV -> producer -> payguard.txn.raw.v1 -> consumer -> POST /predict (Fas
 ## Run
 
 ```powershell
-docker compose up -d --build                                  # Kafka, API, consumer
+docker compose up -d --build                                  # Kafka, Redis, API, consumer
 docker compose logs -f consumer                               # terminal 1: watch scoring
 docker compose run --rm producer --limit 300 --rate 15        # terminal 2: send transactions
 docker compose down                                           # stop (topics are kept)
 ```
 
-`docker compose down -v` also deletes the Kafka topics and offsets, for a clean start.
+`docker compose down -v` also deletes the Kafka topics, offsets and Redis history, for a clean start.
 
 The producer takes about 25 seconds to read the CSV before the first message appears.
 
@@ -91,11 +91,11 @@ Failure tests (manual, same day):
 
 ## For the next owners
 
-- **Monitoring and drift:** read `payguard.txn.scores.v1` (probability, decision, latency, time) and join it with `payguard.txn.labels.v1` on `TransactionID`. Use your own consumer group.
-- **Feature store:** `payguard.txn.raw.v1` is the input for streaming features (14-day retention).
+- **Monitoring and drift:** `src/monitoring/` exists but does not read the stream yet. Read `payguard.txn.scores.v1` (probability, decision, latency, time), join it with `payguard.txn.labels.v1` on `TransactionID`, and use your own consumer group.
+- **Feature store:** the consumer updates Redis card history after publishing each score ([`FEATURE_STORE.md`](FEATURE_STORE.md)). The measurements above were taken before Redis was added.
 - **Retraining:** labels give confirmed outcomes for the replayed rows.
 - **Deployment:** the broker address comes from the environment. MSK or another managed Kafka will also need security settings, which are not implemented.
 
 ## Not implemented
 
-Avro and Schema Registry, replication across several brokers, encryption and authentication, more than one consumer (not tested), and streaming feature computation.
+Avro and Schema Registry, replication across several brokers, encryption and authentication, more than one consumer (not tested), and using the Redis features in the model.

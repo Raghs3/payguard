@@ -4,6 +4,10 @@ Design decisions and why they were made. Newest first.
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-11-30 | Redis is part of the main Compose file | One command starts the whole stack |
+| 2026-11-30 | Redis features are computed but not fed to the model | The model was trained without them; adding them needs retraining |
+| 2026-11-30 | Bad data skips the feature update; a Redis outage stops the consumer without committing | Bad data never succeeds on retry; an outage does |
+| 2026-11-30 | Retraining keeps the champion when it cannot be compared | Never replace a model without evidence |
 | 2026-11-28 | One `apache/kafka:4.1.1` broker in KRaft mode | Enough for a local demo; no ZooKeeper |
 | 2026-11-28 | `confluent-kafka` client (replaces `kafka-python`) | Idempotent producing |
 | 2026-11-28 | JSON messages; Avro, Schema Registry and replication left for later | Keep the first streaming version small |

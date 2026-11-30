@@ -2,19 +2,24 @@
 
 High-level system design. Update this as decisions solidify; log the *why* behind each choice in `docs/DECISIONS.md`.
 
-## What is built today (2026-11-28)
+## What is built today (2026-11-30)
 
-Everything below runs locally with Docker Compose. Run guide: [`KAFKA.md`](KAFKA.md).
+The streaming path runs locally with Docker Compose. Run guide: [`KAFKA.md`](KAFKA.md).
 
 ```text
 IEEE-CIS holdout CSV -> producer -> Kafka (raw) -> consumer -> FastAPI + LightGBM
                                                       |
+                                                      |       ^
+                                                      |       +-- reads card history --- Redis
                                                       +-> scores / alerts / dead-letter topics
+                                                      +-> updates card history -------> Redis
 
-Training (offline): CSV -> train_final -> model package (.joblib) + MLflow registry
+Training (offline):   CSV -> train_final -> model package (.joblib) + MLflow registry
+Monitoring (by hand): data frames -> drift and performance report
+Retraining (by hand): CSV -> pipelines.retrain -> champion-challenger gate -> model package
 ```
 
-The feature store, drift monitoring, Airflow retraining and AWS deployment in the target design are not built.
+Redis features are not model inputs. Monitoring does not read the Kafka topics, the Airflow DAG is not scheduled anywhere, Feast is not run, and AWS deployment is not built.
 
 ## 1. Target design: data flow (end to end)
 
@@ -57,12 +62,12 @@ The feature store, drift monitoring, Airflow retraining and AWS deployment in th
 | Layer | Target choice | Why | Status |
 |---|---|---|---|
 | Streaming | Kafka | Real-time transaction events | Built: one local broker, producer and consumer |
-| Orchestration | Airflow | Scheduled or triggered retraining | Not built |
-| Feature store | Feast + Redis | Feast for feature definitions/versioning; Redis for low-latency online serving | Design draft only |
+| Orchestration | Airflow | Scheduled or triggered retraining | DAG defined and loads in Airflow 2.10.4; not scheduled or run |
+| Feature store | Feast + Redis | Feast for feature definitions/versioning; Redis for low-latency online serving | Redis built; Feast definitions only; features not used by the model |
 | Experiment tracking | MLflow | Every training run logged: params, metrics, artifacts, model registry | Built (local SQLite) |
 | Model serving | Triton / Seldon, ONNX / TFLite | Framework-agnostic, low-latency inference; ONNX export decouples training framework from serving | FastAPI serving the packaged model instead; Triton/Seldon and ONNX not built |
 | Models | XGBoost, LightGBM, Isolation Forest, GNN (stretch), BERT embeddings (if text/metadata features used) | Gradient-boosted trees for tabular fraud signal; Isolation Forest for unsupervised anomaly detection; GNN if transaction-graph relationships are modeled | Final model is LightGBM; XGBoost and Isolation Forest benchmarked only; GNN and BERT not started |
-| Monitoring | Evidently, WhyLabs | Data/prediction drift detection, triggers retraining | Not built |
+| Monitoring | Evidently, WhyLabs | Data/prediction drift detection, triggers retraining | Own PSI/KS checks and HTML report; not connected to the stream; Evidently and WhyLabs not installed |
 | Dataset | IEEE-CIS Fraud | Public benchmark, real fraud patterns, avoids AgroScan-style data-acquisition risk | In use |
 
 **Model status:** tuned LightGBM scores PR-AUC 0.571 on the newest 20% of data (XGBoost baseline: 0.494); slightly optimistic, see [`BENCHMARK.md`](BENCHMARK.md).
@@ -83,11 +88,11 @@ The feature store, drift monitoring, Airflow retraining and AWS deployment in th
 | Component | Code lives in |
 |---|---|
 | Kafka producer and consumer | `src/ingestion/` |
-| Feature engineering + Feast integration (not built) | `src/features/` |
+| Feature engineering and Redis feature store | `src/features/` |
 | Model training and model package | `src/models/` |
 | Inference service (FastAPI) | `src/serving/` |
-| Drift/performance monitoring (not built) | `src/monitoring/` |
-| Airflow DAGs (not built) | `pipelines/` |
+| Drift and performance monitoring | `src/monitoring/` |
+| Retraining pipeline and Airflow DAG | `pipelines/` |
 | Dockerfiles and image requirements | `infra/` (Compose file at the repo root) |
 
 ## 6. Deployment target: AWS, developed local-first
@@ -99,8 +104,8 @@ Build and test locally, run in Docker, then deploy to AWS. Local and AWS equival
 | Data / artifacts | `data/`, local folders | S3 |
 | MLflow backend | `mlflow.db` (SQLite) | RDS (metadata) + S3 (artifacts) |
 | Streaming | Kafka in docker-compose | MSK or Kinesis |
-| Feature store online | Redis in docker-compose (not built) | ElastiCache |
-| Orchestration | Airflow in docker-compose (not built) | MWAA |
+| Feature store online | Redis in docker-compose | ElastiCache |
+| Orchestration | Run by hand; Airflow DAG defined | MWAA |
 | Serving | container via docker-compose | ECS/EKS (or SageMaker) |
 | CI/CD | GitHub Actions (tests and image builds) | GitHub Actions deploying with IAM roles |
 

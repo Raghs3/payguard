@@ -9,16 +9,36 @@ services:
     environment:
       PAYGUARD_MODEL_PATH: ${PAYGUARD_MODEL_PATH:-/app/models/payguard-lightgbm.joblib}
       PAYGUARD_FRAUD_THRESHOLD: ${PAYGUARD_FRAUD_THRESHOLD:-0.5}
+      REDIS_HOST: payguard-redis
+      REDIS_PORT: 6379
     volumes:
       - type: bind
         source: ./models
         target: /app/models
         read_only: true
+    depends_on:
+      payguard-redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 5s
       timeout: 10s
       retries: 12
+
+  # Online feature store: per-card history. Local development only, with no
+  # password, so the host port is bound to localhost.
+  payguard-redis:
+    image: redis:7.2-alpine
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   # Single-broker Kafka in KRaft mode (no ZooKeeper). Local development only:
   # no encryption or authentication, so the host port is bound to localhost.
@@ -53,7 +73,8 @@ services:
       timeout: 10s
       retries: 12
 
-  # Reads the raw topic and scores each transaction through the API.
+  # Reads the raw topic, scores each transaction through the API and records the
+  # card's history in Redis.
   consumer:
     build:
       context: .
@@ -62,10 +83,14 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       PAYGUARD_API_URL: http://payguard-api:8000
+      REDIS_HOST: payguard-redis
+      REDIS_PORT: 6379
     depends_on:
       kafka:
         condition: service_healthy
       payguard-api:
+        condition: service_healthy
+      payguard-redis:
         condition: service_healthy
     restart: on-failure
 
@@ -90,3 +115,4 @@ services:
 
 volumes:
   kafka-data:
+  redis-data:
