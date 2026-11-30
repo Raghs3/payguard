@@ -3,37 +3,21 @@
 
 ---
 
-## 1. Overview & Architecture
+## 1. What is built
 
-PayGuard requires low-latency ($<10\text{ ms}$) behavioral feature retrieval during transaction inference. When an incoming payment request arrives:
-1. **Raw payload** contains basic transaction details (amount, merchant, timestamp, card/user ID).
-2. **Feature Store (Redis)** provides real-time state:
-   - Rolling transaction velocity (1m, 10m, 1h, 24h)
-   - Spending anomaly stats (1h rolling average, $z$-score against user history)
-   - Recency flags (seconds since last transaction, rapid-fire indicator)
-   - Merchant & device consistency (new merchant visited, new device ID)
-   - Merchant risk profile (chargeback rate, merchant fraud risk score)
-3. **Enriched feature vector** is passed to Sneha's FastAPI scoring service and evaluated by the LightGBM model.
+```text
+Kafka raw topic -> consumer -> POST /predict (FastAPI) ---- reads card history ----> Redis
+                      |                 |                                              ^
+                      |                 +-> LightGBM scores the original 431 features  |
+                      +---------- after publishing the score, updates card history ----+
+```
 
-```
-       [ Incoming Transaction Stream ]
-                     │
-                     ▼
-          Raghav's Kafka Consumer
-                     │ (update_user_state_with_transaction)
-                     ▼
-           ┌──────────────────┐
-           │   Redis Online   │  ◄── Feast Feature Store Definition
-           │   Feature Store  │      (user_behavioral_features)
-           └──────────────────┘
-                     │ (enrich_transaction: < 10ms lookup)
-                     ▼
-           Sneha's FastAPI Model
-               Serving API
-                     │
-                     ▼
-            [ LightGBM Model ] ──► Fraud Score & Alert
-```
+- **State per card** (`card1`, or `user_id` when supplied): transaction times for 24 hours, amounts for 1 hour, running average, merchants, first-seen device and country. Updates are atomic and counted once per `TransactionID`. Keys expire after 30 days.
+- **Features computed at scoring time:** velocity over 1 minute, 10 minutes, 1 hour and 24 hours; time since the previous transaction; 1-hour totals and ratios; amount z-score; new merchant, new device and foreign country flags.
+- **The model does not use these features.** It was trained on the original 431 columns, so they do not change any score. Using them needs retraining with the same features computed over the training data.
+- **Redis outage:** the API keeps scoring and skips enrichment for 30 seconds after a failure. The consumer stops without committing and catches up when Redis returns.
+- **Placeholders:** the amount standard deviation is fixed at 50, and merchant risk profiles are demo values. IEEE-CIS has no merchant or device ID, so those flags stay empty in the replay.
+- **Feast:** `feature_definitions.py` and `feature_store.yaml` describe the intended Feast setup. Feast is not installed or run.
 
 ---
 
@@ -51,54 +35,31 @@ src/features/
 
 ---
 
-## 3. Integration Points
+## 3. Running it
 
-### For Raghav (Kafka Streaming Ingestion — `src/ingestion/`)
-When the Kafka consumer reads a message from the raw transaction topic:
-```python
-from src.features.store_service import FeatureStoreService
+Redis starts with the rest of the stack:
 
-feature_service = FeatureStoreService()
-
-# In Kafka consumer loop:
-feature_service.update_user_state_with_transaction(
-    user_id=tx["user_id"],
-    transaction=tx
-)
+```powershell
+docker compose up -d --build
+Invoke-RestMethod -Uri http://127.0.0.1:8000/health/features
 ```
 
-### For Sneha (FastAPI Inference Service — `src/serving/`)
-In the FastAPI `/predict` route:
-```python
-from src.features.store_service import FeatureStoreService
+Feature demo with seeded profiles, run inside the API image:
 
-feature_service = FeatureStoreService()
-
-@app.post("/predict")
-def predict_fraud(raw_tx: TransactionRequest):
-    # Enrich in < 10ms with behavioral, velocity, and merchant risk features
-    enriched_features = feature_service.enrich_transaction(raw_tx.dict())
-    
-    # Pass enriched features to the LightGBM model
-    score = model.predict_proba([enriched_features])
-    return {"fraud_score": score, "is_fraud": score > 0.5}
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/demo_redis_features.py:/app/demo_redis_features.py:ro" payguard-api python demo_redis_features.py
 ```
 
----
+List the stored cards:
 
-## 4. Running the Online Store Locally via Docker
-
-Start Redis:
-```bash
-docker compose -f infra/docker-compose.redis.yml up -d
+```powershell
+docker compose exec payguard-redis redis-cli --scan --pattern "payguard:user:*"
 ```
 
-Seed demo profiles:
-```bash
-python -m src.features.dummy_data_loader
-```
+`infra/docker-compose.redis.yml` starts Redis alone, for running Python outside Docker. Do not run it at the same time as the main stack: both use port 6379.
 
-Run tests:
-```bash
-python -m pytest tests/test_features.py -v
+Tests:
+
+```powershell
+python -m pytest tests/test_features.py tests/test_feature_store_serving.py -q
 ```

@@ -1,6 +1,6 @@
 # PRD — PayGuard: Real-Time Payment Fraud Detection
 
-**Status as of 2026-11-28:** model training, scoring API, Kafka streaming and local Docker deployment are built. Feature store, monitoring, retraining and cloud deployment are not.
+**Status as of 2026-11-30:** model training, scoring API, Kafka streaming, Redis feature store and local Docker deployment are built. Drift monitoring and retraining are built as offline tools. Cloud deployment is not.
 **Course:** AI3206C (MLOps elective) | **Team size:** 4
 
 ## 1. Problem statement
@@ -29,14 +29,14 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 **v1 scope** (ticked items are complete):
 
 - [x] Streaming ingestion of transaction data (Kafka), replaying historical transactions
-- [ ] Feature engineering + online feature store (Feast/Redis) — design draft only ([`FEATURE_STORE_DESIGN.md`](FEATURE_STORE_DESIGN.md))
+- [x] Feature engineering + online feature store (Redis) — features are not yet model inputs; Feast not run ([`FEATURE_STORE.md`](FEATURE_STORE.md))
 - [x] Baseline (XGBoost) and tuned final model (LightGBM)
 - [ ] Anomaly signal from Isolation Forest — benchmarked alone, not part of the final model
 - [ ] Graph neural network (stretch goal) — not started
 - [x] Inference service (FastAPI, in Docker)
 - [ ] Triton/Seldon serving with ONNX export — not started
-- [ ] Drift/performance monitoring (Evidently/WhyLabs) — not started
-- [ ] Retraining pipeline (Airflow-orchestrated) — not started
+- [x] Drift/performance monitoring (own PSI/KS checks) — not connected to the stream; Evidently/WhyLabs not used
+- [x] Retraining pipeline with champion-challenger gate — run by hand; Airflow DAG defined but not scheduled
 - [ ] Cloud deployment on AWS (see section 5b) — not started
 
 **Out of scope (v1):**
@@ -65,7 +65,7 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 | Precision in the top 1% of scores | 0.893 |
 | Latency (target not decided: under 100 ms or 200 ms) | API call p99 88.6 ms on one laptop; excludes time waiting in Kafka ([`KAFKA.md`](KAFKA.md)) |
 | Experiment tracking | Benchmark, tuning and final runs logged in MLflow |
-| Drift monitoring with automated retraining trigger | Not built |
+| Drift monitoring with automated retraining trigger | Trigger logic and DAG built; not running automatically ([`MONITORING_AND_RETRAINING.md`](MONITORING_AND_RETRAINING.md)) |
 
 ## 7. Milestones
 
@@ -78,7 +78,9 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 | Midsem review | Code merged to `main` for it (2026-09-21) | Team |
 | Scoring API, Docker and CI image build | Done (2026-11-17) | Sneha |
 | Kafka streaming | Done (2026-11-28) | Raghav |
-| Monitoring and retraining | Not started | Not recorded |
+| Redis feature store | Done (2026-11-29) | Nehal |
+| Monitoring and retraining | Done as offline tools (2026-11-29) | Nikeeta |
+| Integration and end-to-end check | Done (2026-11-30) | Raghav |
 | Final evaluation | Due 2026-11-30 | Team |
 
 ## 8. Open questions

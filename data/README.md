@@ -34,4 +34,4 @@ PayGuard uses the two labelled files. The Kaggle test files have no labels.
 
 ## Processed data
 
-`data/processed/` is reserved for feature-engineered datasets and is also gitignored. Nothing writes to it yet: feature engineering in `src/features/` is not built, and training reads the raw files directly.
+`data/processed/` is reserved for feature-engineered datasets and is also gitignored. Nothing writes to it yet: the online features in `src/features/` are computed per transaction for Redis, and training reads the raw files directly.

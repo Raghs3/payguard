@@ -2,8 +2,16 @@
 
 **Module Owner:** Nikeeta Pande (Teammate D)  
 **Primary Directories:** `src/monitoring/`, `pipelines/`, `configs/`  
-**Associated Branch:** `feature/monitoring-pipeline`  
-**Status:** Completed & Validated (44/44 Unit & Integration Tests Passing)
+**Associated Branch:** `feature/monitoring-retraining`  
+**Status:** Library, retraining pipeline and DAG definition built and tested.
+
+## Current limits
+
+- Monitoring is not connected to the Kafka topics. It runs on data frames passed to it.
+- `demo_monitoring_retraining.py` uses synthetic data and synthetic scores, so its metrics (for example PR-AUC 1.000) say nothing about the real model.
+- The DAG loads in Airflow 2.10.4, but Docker Compose does not run Airflow and no DAG run has been executed.
+- A promoted model is used only after the API is restarted. Rollback is manual: copy a file from `models/backups/` over the model.
+- PSI reports no drift when one value makes up more than about 90% of the reference data.
 
 ---
 
@@ -110,8 +118,8 @@ pipelines/
 └── retraining_dag.py                # Apache Airflow DAG definition (AWS MWAA & Airflow 2.x compatible)
 
 tests/
-├── test_monitoring.py               # 9 unit tests for drift detectors, metrics, and report export
-└── test_retraining.py               # 6 unit tests for gating, regression prevention, and DAG validation
+├── test_monitoring.py               # Drift detectors, metrics and report export
+└── test_retraining.py               # Gating, regression prevention and DAG structure
 
 demo_monitoring_retraining.py        # Runnable end-to-end demonstration script
 ```
@@ -124,13 +132,11 @@ demo_monitoring_retraining.py        # Runnable end-to-end demonstration script
 ```bash
 python -m pytest tests/test_monitoring.py tests/test_retraining.py -v
 ```
-*(All 15 tests pass in $< 3\text{ seconds}$)*
 
-### 2. Run Comprehensive Multi-Service Test Suite
+### 2. Run the full test suite
 ```bash
-python -m pytest tests/test_serving.py tests/test_ingestion.py tests/test_monitoring.py tests/test_retraining.py
+python -m pytest tests -q
 ```
-*(All 44 tests pass with zero conflicts)*
 
 ### 3. Run Live End-to-End Demo
 Simulate production feature drift, alert storms, HTML dashboard generation, and champion-challenger promotion:
@@ -138,7 +144,13 @@ Simulate production feature drift, alert storms, HTML dashboard generation, and 
 python demo_monitoring_retraining.py
 ```
 
-### 4. Inspect Generated Artifacts
+### 4. Retrain on the real dataset
+Replaces `models/payguard-lightgbm.joblib` (after a backup) only if the challenger passes the gate:
+```bash
+python -m pipelines.retrain
+```
+
+### 5. Inspect Generated Artifacts
 - Interactive HTML Dashboard: `reports/monitoring/monitoring_dashboard.html`
 - JSON Monitoring Report: `reports/monitoring/latest_monitoring_report.json`
 - Retraining Audit Manifest: `reports/retraining/retraining_manifest_<timestamp>.json`
