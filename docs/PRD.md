@@ -1,6 +1,6 @@
 # PRD — PayGuard: Real-Time Payment Fraud Detection
 
-**Status as of 2026-11-30:** model training, scoring API, Kafka streaming, Redis feature store and local Docker deployment are built. Drift monitoring and retraining are built as offline tools. Cloud deployment is not.
+**Status as of 2026-11-30:** model training, scoring API, Kafka streaming, Redis feature store and local Docker deployment are built. Drift monitoring and retraining are built as offline tools. The stack has also been deployed to one AWS EC2 server.
 **Course:** AI3206C (MLOps elective) | **Team size:** 4
 
 ## 1. Problem statement
@@ -36,8 +36,8 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 - [x] Inference service (FastAPI, in Docker)
 - [ ] Triton/Seldon serving with ONNX export — not started
 - [x] Drift/performance monitoring (own PSI/KS checks) — not connected to the stream; Evidently/WhyLabs not used
-- [x] Retraining pipeline with champion-challenger gate — run by hand; Airflow DAG defined but not scheduled
-- [ ] Cloud deployment on AWS (see section 5b) — not started
+- [x] Retraining pipeline with champion-challenger gate — by hand, or weekly by Airflow on the AWS server (data sample and model copy)
+- [x] Cloud deployment on AWS (see section 5b) — one EC2 server; no managed services
 
 **Out of scope (v1):**
 
@@ -55,7 +55,7 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 - **Goal:** deploy on **AWS** (cloud MLOps), not only run locally.
 - **Approach:** develop local-first (venv, then Docker/docker-compose), then move to AWS. Moving early would slow the modeling work; moving later stays cheap if the portability habits in `docs/ARCHITECTURE.md` section 6 are followed from day one.
 - **Cost guardrail:** use free tier/credits, set a billing alert before creating anything, shut resources down when idle.
-- **Status:** decided 2026-09-20; runs locally in Docker only. Which AWS services (e.g. ECS vs EKS vs SageMaker) is still open.
+- **Status:** deployed 2026-11-30 to one EC2 server with S3, using [`infra/aws/`](../infra/aws/README.md). Managed services (e.g. ECS, MSK, ElastiCache, MWAA) are not used.
 
 ## 6. Success metrics
 
@@ -65,7 +65,7 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 | Precision in the top 1% of scores | 0.893 |
 | Latency (target not decided: under 100 ms or 200 ms) | API call p99 88.6 ms on one laptop; excludes time waiting in Kafka ([`KAFKA.md`](KAFKA.md)) |
 | Experiment tracking | Benchmark, tuning and final runs logged in MLflow |
-| Drift monitoring with automated retraining trigger | Trigger logic and DAG built; not running automatically ([`MONITORING_AND_RETRAINING.md`](MONITORING_AND_RETRAINING.md)) |
+| Drift monitoring with automated retraining trigger | Trigger logic built; the DAG runs weekly on AWS, but drift checks are started by hand ([`MONITORING_AND_RETRAINING.md`](MONITORING_AND_RETRAINING.md)) |
 
 ## 7. Milestones
 
@@ -87,7 +87,7 @@ The team evaluated three sponsor-assigned problem statements before selecting Pa
 
 - Real-time feature store: which features are computed online and which offline (draft in [`FEATURE_STORE_DESIGN.md`](FEATURE_STORE_DESIGN.md)).
 - Retraining pipeline: trigger conditions, how confirmed labels flow back, and rollback.
-- AWS service choices (serving, orchestration, Kafka vs Kinesis).
+- Whether to move from one server to managed AWS services (serving, orchestration, Kafka vs Kinesis).
 - Latency target.
 
 Resolved decisions are in [`DECISIONS.md`](DECISIONS.md).

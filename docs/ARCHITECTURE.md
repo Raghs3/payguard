@@ -19,7 +19,9 @@ Monitoring (by hand): data frames -> drift and performance report
 Retraining (by hand): CSV -> pipelines.retrain -> champion-challenger gate -> model package
 ```
 
-Redis features are not model inputs. Monitoring does not read the Kafka topics, the Airflow DAG is not scheduled anywhere, Feast is not run, and AWS deployment is not built.
+Redis features are not model inputs. Monitoring does not read the Kafka topics and Feast is not run. The Airflow DAG is weekly where an Airflow server runs it (the AWS deployment), and works on a data sample and a model copy.
+
+The same stack runs on one AWS EC2 server ([`infra/aws/README.md`](../infra/aws/README.md)), with MLflow, Airflow and a web console (`src/console/`) alongside. All public access is over HTTPS: the API needs an API key; the console, MLflow and Airflow need a shared password.
 
 ## 1. Target design: data flow (end to end)
 
@@ -62,7 +64,7 @@ Redis features are not model inputs. Monitoring does not read the Kafka topics, 
 | Layer | Target choice | Why | Status |
 |---|---|---|---|
 | Streaming | Kafka | Real-time transaction events | Built: one local broker, producer and consumer |
-| Orchestration | Airflow | Scheduled or triggered retraining | DAG defined and loads in Airflow 2.10.4; not scheduled or run |
+| Orchestration | Airflow | Scheduled or triggered retraining | DAG runs weekly on the AWS server, on a data sample and a model copy |
 | Feature store | Feast + Redis | Feast for feature definitions/versioning; Redis for low-latency online serving | Redis built; Feast definitions only; features not used by the model |
 | Experiment tracking | MLflow | Every training run logged: params, metrics, artifacts, model registry | Built (local SQLite) |
 | Model serving | Triton / Seldon, ONNX / TFLite | Framework-agnostic, low-latency inference; ONNX export decouples training framework from serving | FastAPI serving the packaged model instead; Triton/Seldon and ONNX not built |
@@ -91,15 +93,16 @@ Redis features are not model inputs. Monitoring does not read the Kafka topics, 
 | Feature engineering and Redis feature store | `src/features/` |
 | Model training and model package | `src/models/` |
 | Inference service (FastAPI) | `src/serving/` |
+| Web console (AWS deployment) | `src/console/` |
 | Drift and performance monitoring | `src/monitoring/` |
 | Retraining pipeline and Airflow DAG | `pipelines/` |
 | Dockerfiles and image requirements | `infra/` (Compose file at the repo root) |
 
 ## 6. Deployment target: AWS, developed local-first
 
-Build and test locally, run in Docker, then deploy to AWS. Local and AWS equivalents:
+Build and test locally, run in Docker, then deploy to AWS. The first deployment (2026-11-30) puts the containers on one EC2 server and uses S3 only to hand release files to it. The right-hand column is the target with managed services, which is not built:
 
-| Component | Local (now) | AWS (later) |
+| Component | Local | AWS target |
 |---|---|---|
 | Data / artifacts | `data/`, local folders | S3 |
 | MLflow backend | `mlflow.db` (SQLite) | RDS (metadata) + S3 (artifacts) |

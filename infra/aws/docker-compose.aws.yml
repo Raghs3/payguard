@@ -1,0 +1,137 @@
+# Server additions to ../../docker-compose.yml. The server's .env sets COMPOSE_FILE
+# to both files, so plain `docker compose ...` works there. Paths are relative to
+# the repository root.
+services:
+  payguard-api:
+    # Reached from outside only through Caddy.
+    ports: !override
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  payguard-redis:
+    restart: unless-stopped
+
+  kafka:
+    restart: unless-stopped
+
+  consumer:
+    restart: unless-stopped
+
+  # The one public service: HTTPS. The API needs a key; everything else a password.
+  caddy:
+    image: caddy:2.10-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PAYGUARD_HOST: ${PAYGUARD_HOST:?set PAYGUARD_HOST in .env}
+      PAYGUARD_API_KEY: ${PAYGUARD_API_KEY:?set PAYGUARD_API_KEY in .env}
+      PAYGUARD_UI_HASH: ${PAYGUARD_UI_HASH:?run infra/aws/setup-web.sh}
+    volumes:
+      - ./infra/aws/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Keeps the certificate, so restarts do not request a new one.
+      - caddy-data:/data
+    depends_on:
+      payguard-api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Web console. Reached from outside only through Caddy, which asks for the password.
+  console:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.console
+    image: payguard-console:local
+    # The Airflow user, so both can write the shared reports and model copy.
+    user: "50000:0"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      PAYGUARD_API_URL: http://payguard-api:8000
+      REDIS_HOST: payguard-redis
+      REDIS_PORT: 6379
+      MLFLOW_URL: http://mlflow:5000
+      AIRFLOW_URL: http://airflow:8080
+      AIRFLOW_PASSWORD: ${PAYGUARD_UI_PASSWORD:?run infra/aws/setup-web.sh}
+      MLFLOW_PUBLIC_URL: https://mlflow.${PAYGUARD_HOST}
+      AIRFLOW_PUBLIC_URL: https://airflow.${PAYGUARD_HOST}
+      PAYGUARD_REPLAY_DIR: /app/data/raw
+      PAYGUARD_SAMPLE_DIR: /app/data/sample
+      PAYGUARD_MODEL_PATH: /app/models/payguard-lightgbm.joblib
+      PAYGUARD_AIRFLOW_MODEL: /app/airflow/models/payguard-lightgbm.joblib
+      PAYGUARD_REPORTS_DIR: /app/airflow/reports
+      PAYGUARD_BENCHMARK_CSV: /app/benchmark_results.csv
+      PAYGUARD_WORK_DIR: /tmp/payguard-console
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - ./data/processed/airflow_sample:/app/data/sample:ro
+      - ./models:/app/models:ro
+      - ./reports/demo/airflow/models:/app/airflow/models
+      - ./reports/demo/airflow/reports:/app/airflow/reports
+      - ./reports/benchmark_results.csv:/app/benchmark_results.csv:ro
+    depends_on:
+      payguard-api:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Public only through Caddy (password); also reachable through the SSH tunnel.
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.16.1
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:////mlflow/mlflow.db
+      - --default-artifact-root
+      - file:/mlflow/mlruns
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+      - --allowed-hosts
+      - "localhost:*,127.0.0.1:*,mlflow:5000,mlflow.${PAYGUARD_HOST}"
+      - --cors-allowed-origins
+      - "https://mlflow.${PAYGUARD_HOST},http://localhost:15000,http://127.0.0.1:15000"
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./mlflow-store:/mlflow
+    restart: unless-stopped
+
+  # Retrains on the 100,000-transaction sample and a copy of the model.
+  airflow:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.airflow
+    image: payguard-airflow:local
+    # Sets the admin password to the web password before starting.
+    command:
+      - bash
+      - -c
+      - >-
+        airflow db migrate &&
+        { airflow users create -u admin -p "$$PAYGUARD_UI_PASSWORD" -r Admin -f PayGuard -l Admin -e admin@example.com || true; } &&
+        airflow users reset-password -u admin -p "$$PAYGUARD_UI_PASSWORD" &&
+        exec airflow standalone
+    environment:
+      PAYGUARD_UI_PASSWORD: ${PAYGUARD_UI_PASSWORD:?run infra/aws/setup-web.sh}
+      # Lets the console call Airflow's REST API.
+      AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__BASE_URL: https://airflow.${PAYGUARD_HOST}
+    working_dir: /opt/payguard
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data/processed/airflow_sample:/opt/payguard/data/raw:ro
+      - ./reports/demo/airflow/models:/opt/payguard/models
+      - ./reports/demo/airflow/reports:/opt/payguard/reports
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

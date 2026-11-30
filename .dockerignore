@@ -16,6 +16,7 @@ models/
 mlruns/
 mlartifacts/
 mlflow.db
+mlflow-store/
 
 # Development-only files.
 tests/
