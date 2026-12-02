@@ -257,6 +257,70 @@ docker compose down
 
 The `.joblib` artifact is ignored by Git (`*.joblib` in `.gitignore`) and excluded from Docker build contexts by `.dockerignore`, along with `data/` and CSV files. Keep the package in the local `models/` directory or a trusted artifact store, and mount/copy it to the host before starting Compose. The bind mount is read-only. Do not commit the model package, raw training files, or private data.
 
+## AWS deployment (one EC2 server)
+
+The same Docker Compose stack runs on one EC2 server in `ap-south-1`, with MLflow, Airflow, a web console and HTTPS added. Full details, file list and cost notes are in [`infra/aws/README.md`](infra/aws/README.md).
+
+| Item | Value |
+|---|---|
+| CloudFormation stack | `payguard` (`ap-south-1`) |
+| Instance ID | `i-0287755a7bdef0d25` (`m7i-flex.large`) |
+| Fixed (Elastic) IP | `3.110.14.121`, which does not change when the instance is stopped and started |
+| Web console | `https://3-110-14-121.sslip.io` (user `payguard`) |
+| MLflow / Airflow | `https://mlflow.3-110-14-121.sslip.io` / `https://airflow.3-110-14-121.sslip.io` (Airflow user `admin`) |
+| SSH key | `$HOME\.ssh\payguard-aws.pem`, user `ubuntu` |
+| Server app folder | `/opt/payguard` |
+
+Passwords and the API key are not in git. They are in `/opt/payguard/.env` on the server:
+
+```powershell
+$ip = "3.110.14.121"; $key = "$HOME\.ssh\payguard-aws.pem"
+ssh -i $key ubuntu@$ip "grep -E 'PAYGUARD_UI_PASSWORD|PAYGUARD_API_KEY' /opt/payguard/.env"
+```
+
+### Start, use and stop
+
+```powershell
+aws login                                   # session expires; sign in again first
+$id = "i-0287755a7bdef0d25"
+aws ec2 start-instances --instance-ids $id --region ap-south-1
+aws ec2 wait instance-running --instance-ids $id --region ap-south-1
+# wait 2-3 minutes for the containers, then open the console URL above
+
+aws ec2 stop-instances --instance-ids $id --region ap-south-1   # when finished
+```
+
+- **SSH times out:** the firewall allows SSH from one IP only. After changing network, run `powershell -ExecutionPolicy Bypass -File infra\aws\deploy.ps1 -StackOnly`.
+- **Update the console after editing `src/console/`:** `powershell -ExecutionPolicy Bypass -File infra\aws\update-web.ps1 -Ip 3.110.14.121`.
+- **Stream demo transactions:** `ssh` in, then `cd /opt/payguard && docker compose run --rm producer --limit 300 --rate 15`.
+- A stopped instance still bills for its disk, IP and S3 files. To remove everything, see "Cost and shutdown" in `infra/aws/README.md`.
+
+### What is on the laptop and what is only on AWS
+
+All code, including the console (`src/console/static/index.html`) and `infra/aws/`, is in git and on the laptop. Only the following exist just on the server: `.env` (passwords, API key), the HTTPS certificate volume, and data created while running (Redis card history, Kafka messages, new drift reports, and MLflow runs made on the server).
+
+### Copy everything from the server to the laptop
+
+Run these before deleting the stack. Copies go into a new folder `aws-backup/`, which is not committed (add it to `.gitignore` if you keep it in the repo).
+
+```powershell
+$ip = "3.110.14.121"; $key = "$HOME\.ssh\payguard-aws.pem"
+New-Item -ItemType Directory aws-backup | Out-Null
+
+# app folder: code, .env, MLflow db and runs, reports
+scp -i $key -r ubuntu@${ip}:/opt/payguard aws-backup/payguard
+
+# the S3 release files (bucket name comes from the stack outputs)
+$bucket = aws cloudformation describe-stacks --stack-name payguard --region ap-south-1 --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" --output text
+aws s3 sync "s3://$bucket" aws-backup/s3 --region ap-south-1
+
+# Docker volumes (Redis history, Kafka, HTTPS certificates), packed on the server first
+ssh -i $key ubuntu@$ip "sudo tar czf /tmp/volumes.tgz -C /var/lib/docker volumes && sudo chown ubuntu /tmp/volumes.tgz"
+scp -i $key ubuntu@${ip}:/tmp/volumes.tgz aws-backup/
+```
+
+`aws-backup/` contains passwords and private data; keep it out of git.
+
 ## GitHub Actions CI
 
 The workflow at [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `dev` and `main` and on pull requests targeting those branches. It uses Python 3.12, installs `requirements.txt`, runs `python -m pytest tests -q`, and builds the `payguard-api:ci` and `payguard-ingestion:ci` images. Synthetic tests and `.dockerignore` mean CI does not require private datasets or `models/payguard-lightgbm.joblib`. CI builds the image but does not deploy it.

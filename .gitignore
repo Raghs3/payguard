@@ -75,3 +75,5 @@ data/raw/*
 redis-data/
 dump.rdb
 appendonlydir/
+# Backup copied from the AWS server (contains secrets)
+aws-backup/
