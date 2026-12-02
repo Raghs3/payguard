@@ -259,6 +259,8 @@ The `.joblib` artifact is ignored by Git (`*.joblib` in `.gitignore`) and exclud
 
 ## AWS deployment (one EC2 server)
 
+> **Status: deleted on 2026-12-02.** After the demo and evaluation, the `payguard` CloudFormation stack, its S3 bucket and the `payguard-aws` key pair were removed, so the IP, instance ID and URLs below no longer work and nothing is billed. To bring it back, run `powershell -ExecutionPolicy Bypass -File infra\aws\deploy.ps1` after `aws login`. It needs the local files listed under "Deploy" in [`infra/aws/README.md`](infra/aws/README.md) (model, `mlflow.db`, `mlruns/`, training CSVs in `data/raw/`, Airflow sample). A new deploy gets a new IP, URLs, web password and API key.
+
 The same Docker Compose stack runs on one EC2 server in `ap-south-1`, with MLflow, Airflow, a web console and HTTPS added. Full details, file list and cost notes are in [`infra/aws/README.md`](infra/aws/README.md).
 
 | Item | Value |
